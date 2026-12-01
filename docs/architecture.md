@@ -169,6 +169,56 @@ expansions, rewrite depth, expression size, and generated applications. The
 per-expression frontier retains non-dominated labels by rewrite depth and
 accumulated rewrite cost.
 
+### State identity and derivation multiplicity
+
+The frontier key is full structural `Expression` equality, not integer
+denotation and not rewrite history. This merge is sound for the current
+contracts for four reasons:
+
+1. A `RewriteRule` is a pure, stable function of its input expression. The
+   same expression therefore has the same ordered set of outgoing
+   `RuleCandidate` values regardless of how it was reached.
+2. Each edge cost is a pure, stable function of that complete
+   `RewriteApplication`. It may inspect the current edge's explanation and
+   witness, so two applications with the same destination may have different
+   prices. It cannot depend on the preceding derivation history.
+3. Terminal primitive-operation cost and evaluation planning depend on the
+   current expression, not on the path used to reach it.
+4. The only path-dependent search resource is rewrite depth. The frontier
+   therefore retains the Pareto labels `(depth, accumulated rewrite cost)`
+   for each expression. A label dominates another only when it is no deeper
+   and no more expensive, leaving at least as much remaining rewrite budget
+   and no worse accumulated objective.
+
+Consequently, all derivations reaching the same expression have the same
+possible continuations and the same continuation costs. The optimizer prices
+each `RewriteApplication` **before** applying frontier dominance. Thus a
+witness-sensitive cost model can choose the cheaper of two applications that
+produce an equal expression; the more expensive one cannot improve any
+continuation from that expression.
+
+There are two deliberately different multiplicity contracts:
+
+- `applications_for` enumerates every non-identity candidate application,
+  including candidates with equal replacements but distinct explanations or
+  witnesses. This is where derivation identity is preserved.
+- `OptimizationResult` contains one `RewritePlan`, not the family of all
+  optimal derivations. At an identical `(expression, depth, cost)` label, the
+  optimizer retains the first discovered representative. Discovery order is
+  determined by queue order, expression traversal, catalogue order, and the
+  rule's stable candidate-tuple order. This loses alternative witnesses from
+  the returned plan when they tie exactly, by design of the single-plan
+  contract; it does not lose a cheaper witness-sensitive route.
+
+This equivalence would cease to hold if a future rule depended on prior
+applications, if edge pricing depended on prior witnesses, or if terminal
+planning/cost depended on derivation history. Such a feature must add its
+history-dependent context to the typed search state and its relevant
+collaborator signatures before changing the algorithm; retaining an
+expression-only key in that model would be unsound. A caller that needs every
+optimal derivation likewise needs an explicit multi-plan result contract,
+rather than relying on the current single-plan optimizer.
+
 A complete result means the reachable graph within the invocation's explicit
 bounds was exhausted or pruned by the cost bound. An expansion or application
 limit means search was truncated. A truncated result remains a valid
