@@ -11,7 +11,7 @@ from .witnesses import AlgebraicRewriteWitness, RuleWitness
 
 @dataclass(frozen=True, slots=True)
 class RuleCandidate:
-    """One local replacement offered by a rule for a matched expression node."""
+    """One local derivation offered by a rule for a matched expression node."""
 
     replacement: Expression
     explanation: str
@@ -101,16 +101,16 @@ def applications_for(
     expression: Expression,
     catalogue: RewriteCatalogue,
 ) -> Iterator[RewriteApplication]:
-    """Enumerate all checked local applications across the expression tree."""
+    """Enumerate every checked derivation across the expression tree.
+
+    Equal replacement expressions do not make candidates interchangeable:
+    each candidate carries its own explanation and optional typed witness.
+    """
     from ..expression import walk, replace_at_path
 
     for path, subexpression in walk(expression):
         for rule in catalogue.rules:
-            emitted: set[Expression] = set()
             for candidate in rule.candidates(subexpression):
-                if candidate.replacement in emitted:
-                    continue
-                emitted.add(candidate.replacement)
                 if candidate.replacement == subexpression:
                     continue
                 after = replace_at_path(expression, path, candidate.replacement)
@@ -122,5 +122,9 @@ def applications_for(
                     before_subexpression=subexpression,
                     after_subexpression=candidate.replacement,
                     explanation=candidate.explanation,
-                    witness=candidate.witness or AlgebraicRewriteWitness(rule.rule_id),
+                    witness=(
+                        candidate.witness
+                        if candidate.witness is not None
+                        else AlgebraicRewriteWitness(rule.rule_id)
+                    ),
                 )
