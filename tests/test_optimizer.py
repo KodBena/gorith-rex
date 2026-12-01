@@ -4,14 +4,21 @@ from pathlib import Path
 
 import pytest
 
-from gorith_rex.costs import CostProfile, load_cost_profile
-from gorith_rex.domain import Expression, LinearForm, expression_value
+from dataclasses import dataclass
+
+from gorith_rex.costs import (
+    Cost, CostProfile, PrimitiveOperation, load_cost_profile,
+)
+from gorith_rex.domain import (
+    Expression, IntegerLiteral, LinearForm, Product, expression_value,
+)
 from gorith_rex.expression import expression_from_linear_form, render
 from gorith_rex.optimizer import OptimizationResult, SearchLimits, optimize
 from gorith_rex.costs import CostModel
 from gorith_rex.evaluation import EvaluationPlan
 from gorith_rex.rules import RewriteCatalogue
 from gorith_rex.rules import default_catalogue
+from gorith_rex.rules.api import RewriteApplication, RuleCandidate, RewriteRule
 
 
 def test_optimizer_finds_a_cheaper_compositional_vector_plan(cost_profile: CostProfile) -> None:
@@ -215,3 +222,70 @@ def test_evaluation_planner_is_an_independent_injected_collaborator(
     assert tuple(task.task_id for task in result.plan.evaluation_plan.tasks) == ("t1", "t2")
     assert result.plan.evaluation_plan.order == ("t2", "t1")
     assert result.plan.evaluation_plan.result == expression_value(expression)
+
+
+
+def test_optimizer_prices_witness_distinct_applications_before_state_merge() -> None:
+    @dataclass(frozen=True)
+    class AlternativeWitness:
+        rule_id: str
+        alternative: int
+
+    @dataclass(frozen=True)
+    class TwoDerivations:
+        @property
+        def rule_id(self) -> str:
+            return "two_derivations"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, Product):
+                return ()
+            replacement = Product(expression.right, expression.left)
+            return (
+                RuleCandidate(
+                    replacement,
+                    "first derivation",
+                    AlternativeWitness(self.rule_id, 1),
+                ),
+                RuleCandidate(
+                    replacement,
+                    "second derivation",
+                    AlternativeWitness(self.rule_id, 2),
+                ),
+            )
+
+    @dataclass(frozen=True)
+    class WitnessSensitiveCosts:
+        @property
+        def identity(self) -> str:
+            return "witness-sensitive-test-costs"
+
+        def rewrite_cost(self, application: RewriteApplication) -> Cost:
+            witness = application.witness
+            if not isinstance(witness, AlternativeWitness):
+                raise TypeError("expected an AlternativeWitness")
+            return Cost.parse(0.5 if witness.alternative == 1 else 0.1)
+
+        def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
+            return Cost.parse(1 if operation.operands == (3, 2) else 4)
+
+    source = Product(IntegerLiteral(2), IntegerLiteral(3))
+    result = optimize(
+        source,
+        RewriteCatalogue((TwoDerivations(),)),
+        WitnessSensitiveCosts(),
+        SearchLimits(max_rewrites=1),
+    )
+
+    assert result.search_complete
+    assert result.generated_applications == 2
+    assert len(result.plan.steps) == 1
+    selected = result.plan.steps[0]
+    assert isinstance(selected.application.witness, AlternativeWitness)
+    assert selected.application.witness.alternative == 2
+    assert selected.cost == Cost.parse(0.1)
+    assert selected.application.after_expression == Product(
+        IntegerLiteral(3), IntegerLiteral(2),
+    )
+    assert result.plan.evaluation_cost == Cost.parse(1)
+    assert result.plan.total_cost == Cost.parse(1.1)
