@@ -1,24 +1,21 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from dataclasses import dataclass
-
 from gorith_rex.costs import (
-    Cost, CostProfile, PrimitiveOperation, load_cost_profile,
+    Cost, CostModel, CostProfile, PrimitiveOperation, load_cost_profile,
 )
 from gorith_rex.domain import (
     Expression, IntegerLiteral, LinearForm, Product, expression_value,
 )
 from gorith_rex.expression import expression_from_linear_form, render
 from gorith_rex.optimizer import OptimizationResult, SearchLimits, optimize
-from gorith_rex.costs import CostModel
 from gorith_rex.evaluation import EvaluationPlan
-from gorith_rex.rules import RewriteCatalogue
-from gorith_rex.rules import default_catalogue
-from gorith_rex.rules.api import RewriteApplication, RuleCandidate, RewriteRule
+from gorith_rex.rules import RewriteCatalogue, default_catalogue
+from gorith_rex.rules.api import RewriteApplication, RuleCandidate
 
 
 def test_optimizer_finds_a_cheaper_compositional_vector_plan(cost_profile: CostProfile) -> None:
