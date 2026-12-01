@@ -11,9 +11,9 @@ from gorith_rex.costs import (
 from gorith_rex.domain import (
     Expression, IntegerLiteral, LinearForm, Product, expression_value,
 )
+from gorith_rex.evaluation import EvaluationPlan
 from gorith_rex.expression import expression_from_linear_form, render
 from gorith_rex.optimizer import OptimizationResult, SearchLimits, optimize
-from gorith_rex.evaluation import EvaluationPlan
 from gorith_rex.rules import RewriteCatalogue, default_catalogue
 from gorith_rex.rules.api import RewriteApplication, RuleCandidate
 
@@ -253,6 +253,8 @@ def test_optimizer_prices_witness_distinct_applications_before_state_merge() -> 
 
     @dataclass(frozen=True)
     class WitnessSensitiveCosts:
+        equal_rewrite_costs: bool = False
+
         @property
         def identity(self) -> str:
             return "witness-sensitive-test-costs"
@@ -261,6 +263,8 @@ def test_optimizer_prices_witness_distinct_applications_before_state_merge() -> 
             witness = application.witness
             if not isinstance(witness, AlternativeWitness):
                 raise TypeError("expected an AlternativeWitness")
+            if self.equal_rewrite_costs:
+                return Cost.parse(0.1)
             return Cost.parse(0.5 if witness.alternative == 1 else 0.1)
 
         def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
@@ -286,3 +290,14 @@ def test_optimizer_prices_witness_distinct_applications_before_state_merge() -> 
     )
     assert result.plan.evaluation_cost == Cost.parse(1)
     assert result.plan.total_cost == Cost.parse(1.1)
+
+    tied_result = optimize(
+        source,
+        RewriteCatalogue((TwoDerivations(),)),
+        WitnessSensitiveCosts(equal_rewrite_costs=True),
+        SearchLimits(max_rewrites=1),
+    )
+    assert len(tied_result.plan.steps) == 1
+    tied_witness = tied_result.plan.steps[0].application.witness
+    assert isinstance(tied_witness, AlternativeWitness)
+    assert tied_witness.alternative == 1
