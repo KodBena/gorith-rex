@@ -1,0 +1,19 @@
+schema_version = 1
+identity = "provisional-relative-effort-v1"
+
+# These are deliberately provisional comparison weights, not measured user data.
+# Replace them with calibrated values; all entries are non-negative.
+[rewrite]
+gcd_extraction = 1.5
+local_factor_transposition = 0.35
+equal_coefficient_coalescing = 0.8
+minimum_baseline_peeling = 1.0
+abel_suffix_transformation = 1.2
+radix_digit_transpose = 1.4
+
+[primitive]
+addition = 1.0
+subtraction = 1.0
+multiplication = 1.5
+exact_division = 1.6
+power = 2.0

@@ -1,0 +1,275 @@
+"""Bounded cost-directed exploration of composable, value-preserving rewrites."""
+from __future__ import annotations
+
+import heapq
+from dataclasses import dataclass
+from enum import StrEnum
+from itertools import count
+from typing import Protocol
+
+from .costs import Cost, CostModel, ZERO_COST, expression_cost
+from .domain import Expression, LinearForm, expression_value
+from .expression import expression_from_linear_form, node_count
+from .rules.api import RewriteApplication, RewriteCatalogue, applications_for
+
+
+@dataclass(frozen=True, slots=True)
+class SearchLimits:
+    """Explicit finite search horizon and hard state/candidate expansion bounds."""
+
+    max_expansions: int = 2_000
+    max_rewrites: int = 4
+    max_expression_nodes: int = 200
+    max_applications: int = 10_000
+
+    def __post_init__(self) -> None:
+        budgets = (self.max_expansions, self.max_rewrites, self.max_applications)
+        if any(type(value) is not int or value < 0 for value in budgets):
+            raise ValueError("rewrite, expansion, and application budgets must be non-negative integers")
+        if type(self.max_expression_nodes) is not int or self.max_expression_nodes < 1:
+            raise ValueError("maximum expression size must be a positive integer")
+
+
+@dataclass(frozen=True, slots=True)
+class CostedRewrite:
+    """A checked rewrite together with the configured cost used for this plan."""
+
+    application: RewriteApplication
+    cost: Cost
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.application, RewriteApplication) or not isinstance(self.cost, Cost):
+            raise TypeError("costed rewrite requires a RewriteApplication and Cost")
+
+
+@dataclass(frozen=True, slots=True)
+class RewritePlan:
+    """A replayable derivation ending in an expression with a cost snapshot."""
+
+    initial: Expression
+    steps: tuple[CostedRewrite, ...]
+    result: Expression
+    evaluation_cost: Cost
+    cost_model_identity: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.steps, tuple) or any(not isinstance(step, CostedRewrite) for step in self.steps):
+            raise TypeError("rewrite plan steps must be an immutable tuple of CostedRewrite values")
+        if not isinstance(self.evaluation_cost, Cost):
+            raise TypeError("rewrite plan evaluation cost must be a Cost")
+        if not isinstance(self.cost_model_identity, str) or not self.cost_model_identity.strip():
+            raise ValueError("rewrite plan must identify its cost model")
+        current = self.initial
+        for step in self.steps:
+            if step.application.before_expression != current:
+                raise ValueError("rewrite plan steps do not form a continuous derivation")
+            current = step.application.after_expression
+        if current != self.result:
+            raise ValueError("rewrite plan result does not match its final step")
+        if expression_value(self.initial) != expression_value(self.result):
+            raise ValueError("rewrite plan does not preserve the initial value")
+
+    @property
+    def rewrite_cost(self) -> Cost:
+        total = ZERO_COST
+        for step in self.steps:
+            total += step.cost
+        return total
+
+    @property
+    def total_cost(self) -> Cost:
+        return self.rewrite_cost + self.evaluation_cost
+
+
+class SearchStopReason(StrEnum):
+    COMPLETE = "complete"
+    EXPANSION_LIMIT = "expansion_limit"
+    APPLICATION_LIMIT = "application_limit"
+
+
+@dataclass(frozen=True, slots=True)
+class OptimizationResult:
+    """Best known plan and an honest statement about configured search completion."""
+
+    plan: RewritePlan
+    baseline_cost: Cost
+    stop_reason: SearchStopReason
+    expanded_states: int
+    generated_applications: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.plan, RewritePlan) or not isinstance(self.baseline_cost, Cost):
+            raise TypeError("optimization result requires a RewritePlan and baseline Cost")
+        if not isinstance(self.stop_reason, SearchStopReason):
+            raise TypeError("optimization result requires a SearchStopReason")
+        if any(type(value) is not int or value < 0 for value in (self.expanded_states, self.generated_applications)):
+            raise ValueError("optimization result counters must be non-negative integers")
+
+    @property
+    def search_complete(self) -> bool:
+        return self.stop_reason is SearchStopReason.COMPLETE
+
+    @property
+    def improved(self) -> bool:
+        return self.plan.total_cost < self.baseline_cost
+
+
+class Optimizer(Protocol):
+    """Injectable optimization strategy over the shared expression/rule/cost contracts."""
+
+    def __call__(
+        self,
+        expression: Expression,
+        catalogue: RewriteCatalogue,
+        cost_model: CostModel,
+        limits: SearchLimits = SearchLimits(),
+    ) -> OptimizationResult:
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class _SearchNode:
+    expression: Expression
+    steps: tuple[CostedRewrite, ...]
+    depth: int
+
+
+def optimize(
+    expression: Expression,
+    catalogue: RewriteCatalogue,
+    cost_model: CostModel,
+    limits: SearchLimits = SearchLimits(),
+) -> OptimizationResult:
+    """Find the cheapest plan in the configured bounded rewrite graph.
+
+    The queue is ordered by accumulated rewrite cost (Dijkstra). Because all
+    rewrite and terminal-operation costs are non-negative, a node whose rewrite
+    cost already reaches the incumbent total cannot lead to a strictly cheaper
+    plan. A state cap returns the best plan found but marks the result incomplete.
+    """
+    if node_count(expression) > limits.max_expression_nodes:
+        raise ValueError("input expression exceeds the configured maximum expression size")
+    cost_model_identity = cost_model.identity
+    if not isinstance(cost_model_identity, str) or not cost_model_identity.strip():
+        raise ValueError("cost model identity must be a non-empty string")
+    validate_catalogue = getattr(cost_model, "validate_catalogue", None)
+    if callable(validate_catalogue):
+        validate_catalogue(catalogue)
+
+    baseline_evaluation_cost = expression_cost(expression, cost_model)
+    baseline_plan = RewritePlan(
+        initial=expression,
+        steps=(),
+        result=expression,
+        evaluation_cost=baseline_evaluation_cost,
+        cost_model_identity=cost_model_identity,
+    )
+    best_plan = baseline_plan
+    best_total = baseline_plan.total_cost
+    queue: list[tuple[Cost, int, int, _SearchNode]] = []
+    sequence = count()
+    initial_node = _SearchNode(expression, (), 0)
+    heapq.heappush(queue, (ZERO_COST, 0, next(sequence), initial_node))
+    # For one expression, retain only the Pareto frontier of (rewrite depth,
+    # accumulated cost). A label dominated on both axes can never unlock a
+    # continuation the shallower, no-more-expensive label cannot also explore.
+    frontier_by_expression: dict[Expression, list[tuple[int, Cost]]] = {
+        expression: [(0, ZERO_COST)],
+    }
+    expanded = 0
+    stop_reason = SearchStopReason.COMPLETE
+    generated_applications = 0
+
+    while queue:
+        accumulated_cost, _, _, node = heapq.heappop(queue)
+        live_labels = frontier_by_expression.get(node.expression, [])
+        if (node.depth, accumulated_cost) not in live_labels:
+            continue
+        if accumulated_cost >= best_total:
+            break
+        if expanded >= limits.max_expansions:
+            stop_reason = SearchStopReason.EXPANSION_LIMIT
+            break
+        expanded += 1
+
+        terminal_cost = expression_cost(node.expression, cost_model)
+        total_cost = accumulated_cost + terminal_cost
+        if total_cost < best_total:
+            best_total = total_cost
+            best_plan = RewritePlan(
+                initial=expression,
+                steps=node.steps,
+                result=node.expression,
+                evaluation_cost=terminal_cost,
+                cost_model_identity=cost_model_identity,
+            )
+
+        if node.depth >= limits.max_rewrites:
+            continue
+
+        application_iterator = iter(applications_for(node.expression, catalogue))
+        while True:
+            # Check before requesting the next lazy application: no application
+            # beyond the configured budget is constructed or value-checked.
+            if generated_applications >= limits.max_applications:
+                stop_reason = SearchStopReason.APPLICATION_LIMIT
+                break
+            try:
+                application = next(application_iterator)
+            except StopIteration:
+                break
+            generated_applications += 1
+            if node_count(application.after_expression) > limits.max_expression_nodes:
+                continue
+            step_cost = cost_model.rewrite_cost(application)
+            next_rewrite_cost = accumulated_cost + step_cost
+            if next_rewrite_cost >= best_total:
+                continue
+            next_depth = node.depth + 1
+            next_expression = application.after_expression
+            labels = frontier_by_expression.setdefault(next_expression, [])
+            if any(
+                known_depth <= next_depth and known_cost <= next_rewrite_cost
+                for known_depth, known_cost in labels
+            ):
+                continue
+            labels[:] = [
+                (known_depth, known_cost)
+                for known_depth, known_cost in labels
+                if not (
+                    next_depth <= known_depth
+                    and next_rewrite_cost <= known_cost
+                )
+            ]
+            labels.append((next_depth, next_rewrite_cost))
+            costed_step = CostedRewrite(application, step_cost)
+            next_node = _SearchNode(
+                expression=next_expression,
+                steps=node.steps + (costed_step,),
+                depth=next_depth,
+            )
+            heapq.heappush(
+                queue,
+                (next_rewrite_cost, next_depth, next(sequence), next_node),
+            )
+        if stop_reason is SearchStopReason.APPLICATION_LIMIT:
+            break
+
+    return OptimizationResult(
+        plan=best_plan,
+        baseline_cost=baseline_plan.total_cost,
+        stop_reason=stop_reason,
+        expanded_states=expanded,
+        generated_applications=generated_applications,
+    )
+
+
+def optimize_linear_form(
+    form: LinearForm,
+    catalogue: RewriteCatalogue,
+    cost_model: CostModel,
+    limits: SearchLimits = SearchLimits(),
+    optimizer: Optimizer = optimize,
+) -> OptimizationResult:
+    """Translate the sparse input and delegate to an injected optimization strategy."""
+    return optimizer(expression_from_linear_form(form), catalogue, cost_model, limits)

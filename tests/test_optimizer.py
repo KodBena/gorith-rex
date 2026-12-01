@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from gorith_rex.costs import CostProfile, load_cost_profile
+from gorith_rex.domain import Expression, LinearForm, expression_value
+from gorith_rex.expression import expression_from_linear_form, render
+from gorith_rex.optimizer import OptimizationResult, SearchLimits, optimize
+from gorith_rex.costs import CostModel
+from gorith_rex.rules import RewriteCatalogue
+from gorith_rex.rules import default_catalogue
+
+
+def test_optimizer_finds_cheaper_peeling_plan(cost_profile: CostProfile) -> None:
+    original = expression_from_linear_form(LinearForm.from_pairs(((3, 5), (7, 6), (10, 5))))
+    result = optimize(original, default_catalogue(), cost_profile)
+
+    assert result.improved
+    assert result.search_complete
+    assert result.plan.steps
+    assert result.plan.steps[0].application.rule_id == "minimum_baseline_peeling"
+    assert render(result.plan.result) == "5 × (3 + 7 + 10) + 7"
+    assert expression_value(result.plan.result) == expression_value(original)
+    assert result.plan.total_cost < result.baseline_cost
+
+
+def test_optimizer_returns_baseline_if_every_rewrite_is_too_expensive(
+    cost_profile: CostProfile,
+) -> None:
+    original = expression_from_linear_form(LinearForm.from_pairs(((3, 5), (7, 6), (10, 5))))
+    expensive = CostProfile(
+        identity="prohibitively-expensive-rewrites",
+        rewrite_costs=tuple(
+            (rule_id, type(cost).parse(1_000_000))
+            for rule_id, cost in cost_profile.rewrite_costs
+        ),
+        primitive_costs=cost_profile.primitive_costs,
+    )
+    result = optimize(original, default_catalogue(), expensive)
+    assert not result.improved
+    assert result.plan.steps == ()
+    assert result.plan.result == original
+
+
+def test_optimizer_marks_state_budget_exhaustion_as_incomplete(
+    cost_profile: CostProfile,
+) -> None:
+    original = expression_from_linear_form(LinearForm.from_pairs(((3, 5), (7, 6), (10, 5))))
+    result = optimize(
+        original,
+        default_catalogue(),
+        cost_profile,
+        SearchLimits(max_expansions=1, max_rewrites=4, max_expression_nodes=200),
+    )
+    assert not result.search_complete
+    assert result.expanded_states == 1
+    assert expression_value(result.plan.result) == expression_value(original)
+
+
+def test_cost_profile_refuses_incomplete_rule_cost_table(tmp_path: Path) -> None:
+    path = tmp_path / "costs.toml"
+    path.write_text(
+        "schema_version = 1\nidentity = 'missing-rule'\n"
+        "[rewrite]\ngcd_extraction = 1.0\n"
+        "[primitive]\naddition = 1.0\nsubtraction = 1.0\n"
+        "multiplication = 1.0\nexact_division = 1.0\npower = 1.0\n",
+        encoding="utf-8",
+    )
+    profile = load_cost_profile(path)
+    with pytest.raises(ValueError, match="missing"):
+        profile.validate_catalogue(default_catalogue())
+
+
+def test_optimizer_composes_local_transposition_then_coalescing(
+    cost_profile: CostProfile,
+) -> None:
+    original = expression_from_linear_form(LinearForm.from_pairs(((3, 8), (11, 3))))
+    result = optimize(original, default_catalogue(), cost_profile)
+
+    assert result.improved
+    assert [step.application.rule_id for step in result.plan.steps] == [
+        "local_factor_transposition",
+        "equal_coefficient_coalescing",
+    ]
+    assert render(result.plan.result) == "(8 + 11) × 3"
+    assert expression_value(result.plan.result) == 57
+
+
+def test_optimize_linear_form_is_a_typed_integration_entry_point(
+    cost_profile: CostProfile,
+) -> None:
+    from gorith_rex import optimize_linear_form
+
+    form = LinearForm.from_pairs(((3, 5), (7, 6), (10, 5)))
+    result = optimize_linear_form(form, default_catalogue(), cost_profile)
+    assert result.improved
+    assert expression_value(result.plan.result) == form.value
+
+
+def test_optimizer_marks_application_budget_exhaustion_as_incomplete(
+    cost_profile: CostProfile,
+) -> None:
+    original = expression_from_linear_form(LinearForm.from_pairs(((3, 5), (7, 6), (10, 5))))
+    result = optimize(
+        original,
+        default_catalogue(),
+        cost_profile,
+        SearchLimits(max_expansions=20, max_rewrites=4, max_applications=0),
+    )
+    from gorith_rex.optimizer import SearchStopReason
+
+    assert result.stop_reason is SearchStopReason.APPLICATION_LIMIT
+    assert not result.search_complete
+    assert result.generated_applications == 0
+    assert not result.improved
+
+
+def test_optimizer_rejects_an_input_over_the_ast_size_budget(
+    cost_profile: CostProfile,
+) -> None:
+    original = expression_from_linear_form(LinearForm.from_pairs(((3, 5), (7, 6))))
+    with pytest.raises(ValueError, match="maximum expression size"):
+        optimize(
+            original,
+            default_catalogue(),
+            cost_profile,
+            SearchLimits(max_expression_nodes=1),
+        )
+
+
+def test_linear_form_boundary_accepts_an_independent_optimizer_strategy(
+    cost_profile: CostProfile,
+) -> None:
+    from gorith_rex import Optimizer, optimize_linear_form
+
+    calls: list[int] = []
+
+    def alternate_strategy(
+        expression: Expression,
+        catalogue: RewriteCatalogue,
+        cost_model: CostModel,
+        limits: SearchLimits = SearchLimits(),
+    ) -> OptimizationResult:
+        calls.append(1)
+        return optimize(expression, catalogue, cost_model, limits)
+
+    selected: Optimizer = alternate_strategy
+    form = LinearForm.from_pairs(((3, 5), (7, 6), (10, 5)))
+    result = optimize_linear_form(
+        form, default_catalogue(), cost_profile, optimizer=selected,
+    )
+    assert calls == [1]
+    assert result.improved
+
+
+def test_optimizer_dominance_prunes_reversible_transposition_cycles(
+    cost_profile: CostProfile,
+) -> None:
+    from gorith_rex.costs import Cost
+    from gorith_rex.domain import IntegerLiteral, Product
+    from gorith_rex.rules import LocalFactorTranspositionRule, RewriteCatalogue
+
+    expression = Product(IntegerLiteral(3), IntegerLiteral(8))
+    transposition_costs = CostProfile(
+        identity="transposition-only",
+        rewrite_costs=(("local_factor_transposition", Cost.parse(0.35)),),
+        primitive_costs=cost_profile.primitive_costs,
+    )
+    result = optimize(
+        expression,
+        RewriteCatalogue((LocalFactorTranspositionRule(),)),
+        transposition_costs,
+        SearchLimits(max_rewrites=4),
+    )
+
+    assert result.search_complete
+    assert result.expanded_states == 2
+    assert result.generated_applications == 2
+    assert result.plan.steps == ()
