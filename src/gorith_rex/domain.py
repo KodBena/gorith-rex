@@ -1,8 +1,13 @@
-"""Immutable input and expression values for exact integer arithmetic."""
+"""Initial arithmetic syntax and validated values for exact integer computation.
+
+The expression constructors form the syntax.  ``fold_expression`` is its
+catamorphism: independent algebras can interpret the same preserved syntax as
+an integer, a cost, a rendering, or another derived view.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import Protocol, TypeAlias, TypeVar
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -14,6 +19,141 @@ class PositiveInteger:
     def __post_init__(self) -> None:
         if type(self.value) is not int or self.value <= 0:
             raise ValueError("positive integer values must be strictly positive integers")
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class AxisId:
+    """Stable identity of one paired coordinate, independent of vector order."""
+
+    value: int
+
+    def __post_init__(self) -> None:
+        if type(self.value) is not int or self.value < 0:
+            raise ValueError("axis identity must be a non-negative integer")
+
+
+@dataclass(frozen=True, slots=True)
+class VectorComponent:
+    """One exact integer value attached to a stable vector axis."""
+
+    axis: AxisId
+    value: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.axis, AxisId):
+            raise TypeError("vector component axis must be an AxisId")
+        if type(self.value) is not int:
+            raise TypeError("vector component value must be an integer")
+
+
+@dataclass(frozen=True, slots=True)
+class Vector:
+    """An ordered, non-empty vector whose components retain their axis identities."""
+
+    components: tuple[VectorComponent, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.components, tuple) or not self.components:
+            raise ValueError("a vector requires a non-empty immutable component tuple")
+        if any(not isinstance(component, VectorComponent) for component in self.components):
+            raise TypeError("vectors contain only VectorComponent values")
+        axes = tuple(component.axis for component in self.components)
+        if len(set(axes)) != len(axes):
+            raise ValueError("vector axis identities must be unique")
+
+    @classmethod
+    def from_values(cls, values: tuple[int, ...]) -> Vector:
+        """Create a vector whose initial axis identities are its source positions."""
+        if not isinstance(values, tuple) or not values:
+            raise ValueError("vector values must be a non-empty tuple")
+        return cls(tuple(
+            VectorComponent(AxisId(index), value)
+            for index, value in enumerate(values)
+        ))
+
+    @property
+    def axes(self) -> tuple[AxisId, ...]:
+        return tuple(component.axis for component in self.components)
+
+    @property
+    def values(self) -> tuple[int, ...]:
+        return tuple(component.value for component in self.components)
+
+    def value_at(self, axis: AxisId) -> int:
+        for component in self.components:
+            if component.axis == axis:
+                return component.value
+        raise KeyError(f"axis {axis.value} is not present in this vector")
+
+    def with_value(self, axis: AxisId, value: int) -> Vector:
+        """Return a vector with one component changed and all axis identities retained."""
+        if type(value) is not int:
+            raise TypeError("vector component value must be an integer")
+        found = False
+        updated: list[VectorComponent] = []
+        for component in self.components:
+            if component.axis == axis:
+                updated.append(VectorComponent(axis, value))
+                found = True
+            else:
+                updated.append(component)
+        if not found:
+            raise KeyError(f"axis {axis.value} is not present in this vector")
+        return Vector(tuple(updated))
+
+    def select(self, axes: tuple[AxisId, ...]) -> Vector:
+        """Select a non-empty ordered block without renumbering its original axes."""
+        if not isinstance(axes, tuple) or not axes:
+            raise ValueError("vector selection requires a non-empty axis tuple")
+        by_axis = {component.axis: component for component in self.components}
+        try:
+            return Vector(tuple(by_axis[axis] for axis in axes))
+        except KeyError as exc:
+            raise ValueError(f"selected axis {exc.args[0].value} is not present") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class ShiftedVector:
+    """A vector expression adding one exact integer offset to every base component."""
+
+    base: Vector
+    offset: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.base, Vector):
+            raise TypeError("shifted-vector base must be a Vector")
+        if type(self.offset) is not int:
+            raise TypeError("shifted-vector offset must be an integer")
+
+    @property
+    def components(self) -> tuple[VectorComponent, ...]:
+        return tuple(
+            VectorComponent(component.axis, component.value + self.offset)
+            for component in self.base.components
+        )
+
+    @property
+    def axes(self) -> tuple[AxisId, ...]:
+        return self.base.axes
+
+    @property
+    def values(self) -> tuple[int, ...]:
+        return tuple(component.value + self.offset for component in self.base.components)
+
+    def value_at(self, axis: AxisId) -> int:
+        return self.base.value_at(axis) + self.offset
+
+    def with_value(self, axis: AxisId, value: int) -> ShiftedVector:
+        """Change one effective component while retaining the shared offset form."""
+        if type(value) is not int:
+            raise TypeError("vector component value must be an integer")
+        return ShiftedVector(self.base.with_value(axis, value - self.offset), self.offset)
+
+    def select(self, axes: tuple[AxisId, ...]) -> ShiftedVector:
+        return ShiftedVector(self.base.select(axes), self.offset)
+
+
+VectorExpression: TypeAlias = Vector | ShiftedVector
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +197,6 @@ class LinearForm:
 
     @property
     def value(self) -> int:
-        """The exact value of the form, derived from its terms."""
         return sum(
             term.weight.value * term.coefficient.value
             for term in self.terms
@@ -76,8 +215,51 @@ class IntegerLiteral:
 
 
 @dataclass(frozen=True, slots=True)
+class DotProduct:
+    """A scalar product retaining vector expressions and their paired axis identities."""
+
+    left: VectorExpression
+    right: VectorExpression
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.left, (Vector, ShiftedVector)) or not isinstance(self.right, (Vector, ShiftedVector)):
+            raise TypeError("dot-product operands must be Vector or ShiftedVector values")
+        if set(self.left.axes) != set(self.right.axes):
+            raise ValueError("dot-product vectors must contain exactly the same axis identities")
+
+    @property
+    def aligned_vectors(self) -> tuple[VectorExpression, VectorExpression]:
+        """Return both operands in the left vector's axis order.
+
+        This is the canonical presentation order for a dot product.  Consumers
+        must use it instead of independently traversing the vectors' storage
+        tuples, which may have different orders while denoting the same pairing.
+        """
+        return self.left, self.right.select(self.left.axes)
+
+    @property
+    def axis_pairs(self) -> tuple[tuple[AxisId, int, int], ...]:
+        """Paired factors in left-vector presentation order, retaining axis provenance."""
+        return tuple(
+            (component.axis, component.value, self.right.value_at(component.axis))
+            for component in self.left.components
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSum:
+    """The explicit sum of a vector's components, retaining its vector syntax."""
+
+    vector: VectorExpression
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.vector, (Vector, ShiftedVector)):
+            raise TypeError("vector sum requires a Vector or ShiftedVector")
+
+
+@dataclass(frozen=True, slots=True)
 class Sum:
-    """A left-associated sum of at least two expressions."""
+    """A sum of at least two expressions; operand order is part of the syntax."""
 
     terms: tuple[Expression, ...]
 
@@ -101,7 +283,7 @@ class Difference:
 
 @dataclass(frozen=True, slots=True)
 class Product:
-    """A displayed multiplication; operand order is retained for human presentation."""
+    """A displayed multiplication; operand order and identity factors are retained."""
 
     left: Expression
     right: Expression
@@ -143,9 +325,100 @@ class Power:
 
 
 Expression: TypeAlias = (
-    IntegerLiteral | Sum | Difference | Product | ExactQuotient | Power
+    IntegerLiteral | DotProduct | VectorSum | Sum | Difference | Product | ExactQuotient | Power
 )
-EXPRESSION_TYPES = (IntegerLiteral, Sum, Difference, Product, ExactQuotient, Power)
+EXPRESSION_TYPES = (IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)
+T = TypeVar("T")
+
+
+class ExpressionAlgebra(Protocol[T]):
+    """An interpretation of every constructor in the arithmetic syntax."""
+
+    def integer(self, value: int) -> T: ...
+    def dot_product(self, left: VectorExpression, right: VectorExpression) -> T: ...
+    def vector_sum(self, vector: VectorExpression) -> T: ...
+    def sum(self, terms: tuple[T, ...]) -> T: ...
+    def difference(self, minuend: T, subtrahend: T) -> T: ...
+    def product(self, left: T, right: T) -> T: ...
+    def exact_quotient(self, numerator: T, denominator: T) -> T: ...
+    def power(self, base: T, exponent: int) -> T: ...
+
+
+def fold_expression(expression: Expression, algebra: ExpressionAlgebra[T]) -> T:
+    """Interpret the initial expression algebra with a caller-provided algebra."""
+    if isinstance(expression, IntegerLiteral):
+        return algebra.integer(expression.value)
+    if isinstance(expression, DotProduct):
+        return algebra.dot_product(expression.left, expression.right)
+    if isinstance(expression, VectorSum):
+        return algebra.vector_sum(expression.vector)
+    if isinstance(expression, Sum):
+        return algebra.sum(tuple(fold_expression(term, algebra) for term in expression.terms))
+    if isinstance(expression, Difference):
+        return algebra.difference(
+            fold_expression(expression.minuend, algebra),
+            fold_expression(expression.subtrahend, algebra),
+        )
+    if isinstance(expression, Product):
+        return algebra.product(
+            fold_expression(expression.left, algebra),
+            fold_expression(expression.right, algebra),
+        )
+    if isinstance(expression, ExactQuotient):
+        return algebra.exact_quotient(
+            fold_expression(expression.numerator, algebra),
+            fold_expression(expression.denominator, algebra),
+        )
+    if isinstance(expression, Power):
+        return algebra.power(fold_expression(expression.base, algebra), expression.exponent)
+    raise TypeError(f"unsupported expression type: {type(expression).__name__}")
+
+
+class VectorExpressionAlgebra(Protocol[T]):
+    """An interpretation of the vector constructors and their stable axes."""
+
+    def vector(self, components: tuple[VectorComponent, ...]) -> T: ...
+    def shift(self, base: T, offset: int) -> T: ...
+
+
+def fold_vector_expression(
+    expression: VectorExpression,
+    algebra: VectorExpressionAlgebra[T],
+) -> T:
+    """Interpret vector syntax while preserving axis-bearing component payloads."""
+    if isinstance(expression, Vector):
+        return algebra.vector(expression.components)
+    if isinstance(expression, ShiftedVector):
+        return algebra.shift(fold_vector_expression(expression.base, algebra), expression.offset)
+    raise TypeError(f"unsupported vector expression type: {type(expression).__name__}")
+
+
+class _IntegerAlgebra(ExpressionAlgebra[int]):
+    def integer(self, value: int) -> int:
+        return value
+
+    def dot_product(self, left: VectorExpression, right: VectorExpression) -> int:
+        return sum(left_value * right_value for _, left_value, right_value in DotProduct(left, right).axis_pairs)
+
+    def vector_sum(self, vector: VectorExpression) -> int:
+        return sum(vector.values)
+
+    def sum(self, terms: tuple[int, ...]) -> int:
+        return sum(terms)
+
+    def difference(self, minuend: int, subtrahend: int) -> int:
+        return minuend - subtrahend
+
+    def product(self, left: int, right: int) -> int:
+        return left * right
+
+    def exact_quotient(self, numerator: int, denominator: int) -> int:
+        if denominator == 0 or numerator % denominator != 0:
+            raise ValueError("expression contains an invalid exact quotient")
+        return numerator // denominator
+
+    def power(self, base: int, exponent: int) -> int:
+        return base ** exponent
 
 
 def _require_expressions(values: tuple[object, ...]) -> None:
@@ -154,17 +427,5 @@ def _require_expressions(values: tuple[object, ...]) -> None:
 
 
 def expression_value(expression: Expression) -> int:
-    """Evaluate an expression using Python's exact, arbitrary-precision integers."""
-    if isinstance(expression, IntegerLiteral):
-        return expression.value
-    if isinstance(expression, Sum):
-        return sum(expression_value(term) for term in expression.terms)
-    if isinstance(expression, Difference):
-        return expression_value(expression.minuend) - expression_value(expression.subtrahend)
-    if isinstance(expression, Product):
-        return expression_value(expression.left) * expression_value(expression.right)
-    if isinstance(expression, ExactQuotient):
-        return expression_value(expression.numerator) // expression_value(expression.denominator)
-    if isinstance(expression, Power):
-        return expression_value(expression.base) ** expression.exponent
-    raise TypeError(f"unsupported expression type: {type(expression).__name__}")
+    """Interpret the syntax as an exact, arbitrary-precision integer."""
+    return fold_expression(expression, _IntegerAlgebra())

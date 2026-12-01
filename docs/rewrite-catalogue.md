@@ -1,10 +1,19 @@
 # Rewrite-rule concordance
 
-This document is the working concordance for rewrite rules in gorith-rex. It records the proposed rule vocabulary, where each idea came from, what it is intended to do, and whether it is implemented. It is deliberately brief: use the linked passages in [consult.md](../consult.md) for the originating discussion, examples, and derivations.
+This document is the working concordance for rewrite rules in gorith-rex. It
+records each proposal's source, intended identity, status, and important
+preconditions. Use the linked passages in [consult.md](../consult.md) for the
+originating discussion and examples.
 
-The consult is a research proposal, not an executable specification. A rule becomes implemented only when it has a precise domain, integral preconditions, a registered implementation, and tests. The code and tests—not this summary or the consult—are authoritative for executable behaviour.
+The consult is a research proposal, not an executable specification. A rule is
+implemented only when it has a precise domain, integral preconditions, a
+registered implementation, and tests. The code and tests—not this summary or
+the consult—are authoritative for executable behaviour.
 
-**Status vocabulary:** **Implemented** means the rule is present in the built-in catalogue returned by `default_catalogue()`; **Candidate** means it is not implemented. Candidate descriptions are research directions, not endorsements or proofs.
+**Status vocabulary:** **Implemented** means the rule is present in the built-in
+catalogue returned by `default_catalogue()`; **Candidate** means it is not
+implemented. Candidate descriptions are research directions, not endorsements
+or proofs.
 
 ## Original catalogue
 
@@ -12,164 +21,317 @@ The consult is a research proposal, not an executable specification. A rule beco
 
 **Implemented** · [consult.md, R1](../consult.md#L16)
 
-Extract the common divisor of all left factors and the common divisor of all right factors, then take their product outside the sum. The current rule accepts sums of positive integer-literal products and only fires when at least one of those two GCDs exceeds one.
+Extract the common divisor of each factor vector and retain the result as an
+explicit scalar factor around a reduced `DotProduct`. The vector form requires
+positive integer components and fires only when at least one vector GCD exceeds
+one. It also retains the legacy scalar-sum form. A reduced dot product is not
+flattened: a later ones-vector reduction can remain a separate application.
+The current vector matcher declines `ShiftedVector` inputs rather than
+silently erasing their affine representation.
 
 ### R2 — Equal-Coefficient Coalescing
 
 **Implemented** · [consult.md, R2](../consult.md#L21)
 
-Collect two or more products that share the same right-hand factor by adding their left-hand factors and multiplying the result by that common factor. This is a local grouping opportunity; it does not identify left factors with right factors or imply a general algebraic canonicalization.
+Group axes with the same right-hand coefficient by summing their left-hand
+vector components and multiplying by that common coefficient. The vector
+implementation preserves original axis identities and leaves ungrouped axes
+as a residual `DotProduct`; it records the selected and remaining axes in a
+typed witness. The legacy scalar-sum form remains supported.
 
 ### R3 — Divisor Migration
 
 **Candidate** · [consult.md, R3](../consult.md#L26)
 
-Move an integer divisor from one side of a product to the other without changing the product, potentially exposing equal factors or common divisors across terms. The consult's examples sometimes show several such transfers as one displayed chain; before implementation, decide whether one application represents one atomic transfer or a priced macro, because that choice affects both derivation length and calibration.
+Move an integer divisor from one side of a product to the other without
+changing the product, potentially exposing equal factors or common divisors
+across terms. The consult's examples sometimes show several transfers as one
+chain; decide whether one application is an atomic transfer or a priced macro
+before implementation and calibration.
 
 ### R4 — Difference-of-Squares Evaluation
 
 **Candidate** · [consult.md, R4](../consult.md#L31)
 
-Replace a product \(wc\) with \(((w+c)/2)^2-((w-c)/2)^2\) when the two factors have matching parity. The parity condition is required for integer intermediates; small difference is a usefulness heuristic, not an algebraic precondition.
+Replace a product `w*c` with `((w+c)/2)^2 - ((w-c)/2)^2` when the factors
+have matching parity. The parity condition is required for integer
+intermediates; a small difference is a usefulness heuristic, not an algebraic
+precondition.
 
 ### R5 — Kronecker / Rank-1 Block Factoring
 
 **Candidate** · [consult.md, R5](../consult.md#L36)
 
-Recognize a complete rectangular block whose paired factors separate into row and column factors, then factor the block into a product of two sums. The implementation must prove the Cartesian index structure (or account for every residual term); individually factorable products do not by themselves establish a rank-one block.
+Recognize a complete rectangular block whose paired factors separate into row
+and column factors, then factor the block into a product of two sums. The
+implementation must prove the Cartesian index structure (or account for every
+residual term); individually factorable products do not establish a rank-one
+block.
 
 ### R6 — Baseline Coefficient Peeling
 
 **Implemented** · [consult.md, R6](../consult.md#L44)
 
-Choose a common baseline coefficient \(b\), extract \(b\sum_i w_i\), and leave the residual products \(w_i(c_i-b)\). The built-in rule deliberately chooses the minimum coefficient, guaranteeing non-negative residuals; choosing a mode or another baseline would be a distinct policy with signed residuals to represent and price.
+Choose the minimum positive right-vector component `b`, extract
+`b × VectorSum(left)`, and retain the non-negative residual coefficient
+vector in a second `DotProduct`. If every residual is zero, only the common
+term remains. The legacy scalar-sum form is also accepted. A shifted right
+vector retains its affine base and has its offset reduced by `b`; a shifted
+left vector remains visible inside `VectorSum`.
 
 ### R7 — Complement to a Round Anchor
 
 **Candidate** · [consult.md, R7](../consult.md#L49)
 
-Replace one or both factors by nearby round anchors and subtract the corresponding correction terms. The choice of anchor is a search-space decision; the identity is exact, but the useful anchor family and the signed correction representation need explicit contracts.
+Replace one or both factors by nearby round anchors and subtract the
+corresponding correction terms. Anchor choice is a search-space decision; the
+identity is exact, but the useful anchor family and signed correction
+representation need explicit contracts.
 
 ### R8 — Symmetric Midpoint Pairing
 
 **Candidate** · [consult.md, R8](../consult.md#L54)
 
-For two weights symmetric about an integer midpoint, rewrite their products as a midpoint-times-sum plus a half-difference-times-coefficient-difference correction. The midpoint and half-difference are integral only when the weights have the same parity; the correction may be negative and must remain explicit.
+For two weights symmetric about an integer midpoint, rewrite their products as
+a midpoint-times-sum plus a half-difference-times-coefficient-difference
+correction. The midpoint and half-difference are integral only when the
+weights have the same parity; the correction may be negative and must remain
+explicit.
 
 ### R9 — Summation by Parts / Abel Suffix Transformation
 
 **Implemented** · [consult.md, R9](../consult.md#L63)
 
-Replace an increasing weight sequence by its first value and successive positive differences, paired with suffix sums of the coefficients. This changes the representation of the same dot product and can expose small increments or useful grouped sums; the current rule requires positive integer products with strictly increasing left factors.
+Replace a strictly increasing positive weight sequence by its first value and
+successive positive differences, paired with suffix sums of the coefficients.
+The vector implementation retains the axis sequence and increments in a typed
+witness. It currently declines shifted-vector inputs rather than discarding
+their affine representation. The legacy scalar-sum form is also accepted.
 
 ### R10 — Affine Weight Decomposition
 
 **Candidate** · [consult.md, R10](../consult.md#L68)
 
-On a block whose weights form an arithmetic progression, split each weight into its starting value plus an index-scaled common difference. This exposes an unweighted coefficient sum and a weighted index sum; block recognition and the treatment of incomplete progressions need to be explicit.
+On a block whose weights form an arithmetic progression, split each weight
+into its starting value plus an index-scaled common difference. This exposes
+an unweighted coefficient sum and a weighted index sum; block recognition and
+the treatment of incomplete progressions need to be explicit.
 
 ### R11 — Faulhaber / Polynomial Progression Collapse
 
 **Candidate** · [consult.md, R11](../consult.md#L73)
 
-Recognize paired weight and coefficient sequences defined by polynomials in the block index, then replace their product-sum with an exact closed form. The rule needs a bounded, checkable way to establish the polynomial pattern and to choose the relevant summation identity; visual resemblance is not a sufficient precondition.
+Recognize paired weight and coefficient sequences defined by polynomials in
+the block index, then replace their product-sum with an exact closed form. The
+rule needs a bounded, checkable way to establish the polynomial pattern and
+choose the relevant summation identity; visual resemblance is insufficient.
 
 ### R12 — Geometric Block Reduction
 
 **Candidate** · [consult.md, R12](../consult.md#L78)
 
-Collapse a block with geometric weights and a constant coefficient using the finite geometric-series identity. The ordinary quotient formula requires ratio \(r\ne1\) (and integral output); the constant-ratio-one case should be handled separately rather than allowed to divide by zero.
+Collapse a block with geometric weights and a constant coefficient using the
+finite geometric-series identity. The quotient formula requires ratio `r != 1`
+and integral output; the constant-ratio-one case must be handled separately.
 
-### R13 — Radix-\(B\) Digit Transpose
+### R13 — Radix-B Digit Transpose
 
 **Implemented** · [consult.md, R13](../consult.md#L87)
 
-Expand each right factor into base-\(B\) digits, group terms by digit position, and weight each group by the corresponding power of \(B\). The built-in rule is parameterized by an immutable tuple of bases (currently 2 and 10) and only matches sums of positive integer-literal products.
+Expand each right-vector component into base-`B` digits, retain the original
+left vector and axis identities, and produce one digit-vector `DotProduct` per
+place value, weighted by the corresponding power of `B`. The immutable rule
+instance configures its bases (currently 2 and 10). The vector matcher
+currently requires a literal right vector; the legacy scalar-sum form is also
+accepted.
 
 ### R14 — Signed-Digit / Non-Adjacent-Form Recoding
 
 **Candidate** · [consult.md, R14](../consult.md#L92)
 
-Represent coefficients using signed radix digits to reduce the number or difficulty of non-zero digit terms before grouping by place value. A concrete rule needs a precise recoding objective, deterministic tie-breaking, and explicit signed intermediate semantics; the shortest recoding is not automatically the cheapest human evaluation.
+Represent coefficients using signed radix digits to reduce non-zero digit
+terms before grouping by place value. A concrete rule needs a precise recoding
+objective, deterministic tie-breaking, and explicit signed intermediate
+semantics; the fewest non-zero digits are not automatically the cheapest human
+evaluation.
 
 ### R15 — Euclidean Quotient-Remainder Splitting
 
 **Candidate** · [consult.md, R15](../consult.md#L97)
 
-Split each weight into quotient and remainder modulo \(M\), then group the quotient contribution and equal non-zero residue contributions. The modulus must be explicit, greater than one, and shared by the whole application; zero remainders contribute no residue term.
+Split each weight into quotient and remainder modulo `M`, then group the
+quotient contribution and equal non-zero residue contributions. The modulus
+must be explicit, greater than one, and shared by the whole application.
 
 ### R16 — Hierarchical Scale Partitioning / Block Horner Decomposition
 
 **Candidate** · [consult.md, R16](../consult.md#L102)
 
-Partition weights into scale blocks and factor successive powers of a common scale, arranging the resulting expression in a nested Horner form. The rule needs an exact partition predicate and a defined treatment of missing or perturbed blocks; an approximate scale pattern cannot silently become an identity.
+Partition weights into scale blocks and factor successive powers of a common
+scale, arranging the resulting expression in nested Horner form. The rule
+needs an exact partition predicate and a defined treatment of missing or
+perturbed blocks.
 
 ### R17 — Binomial Basis Reduction / Hockey-Stick Collapse
 
 **Candidate** · [consult.md, R17](../consult.md#L107)
 
-Replace a sum of consecutive binomial-basis values by the next binomial coefficient using the hockey-stick identity. In its direct form, the other factor must be constant across the block (as in the consult's examples), or a separate exact decomposition must account for its variation.
+Replace a sum of consecutive binomial-basis values by the next binomial
+coefficient using the hockey-stick identity. In its direct form, the other
+factor must be constant across the block, or a separate exact decomposition
+must account for its variation.
 
 ## Additional ring-level and bilinear proposals
 
-These proposals were added to the consult after the original R1–R17 catalogue. The first is implemented; the remaining seven are candidates.
+These proposals were added to the consult after the original R1–R17 catalogue.
+The first is implemented; the remaining seven are candidates.
 
 ### Follow-up 1 — Local Transposition / Commutative Folding
 
 **Implemented** · [consult.md, Local Transposition](../consult.md#L132)
 
-Swap the two operands of one product, using commutativity to move a useful factor to the other side of the pairing. It is intentionally an independent local rule: a later coalescing, factoring, or progression rule—not transposition itself—discovers and performs the next step.
+Swap the paired factors on exactly one selected `AxisId` per application. The
+typed witness records the affected axis. This is intentionally a local rule: a
+later GCD extraction, coefficient coalescing, or other rule—not transposition
+itself—discovers and performs the next step. The scalar `Product` form is also
+supported.
 
 ### Follow-up 2 — Cross-GCD Extraction
 
 **Candidate** · [consult.md, Cross-GCD Extraction](../consult.md#L139)
 
-For a selected pair of products, extract factors shared across opposite sides of the two products, then rewrite the remaining factors under the common multiplier. This differs from R3: it coordinates two terms and requires careful divisibility accounting so the extracted product divides both original summands exactly.
+For a selected pair of products, extract factors shared across opposite sides
+of the two products, then rewrite the remaining factors under the common
+multiplier. Exact divisibility must be demonstrated for both original
+summands.
 
 ### Follow-up 3 — Zero-Sum Weight Pivot
 
 **Candidate** · [consult.md, Zero-Sum Pivot](../consult.md#L152)
 
-Use the identity \(w_1(c_1-kw_2)+w_2(c_2+kw_1)=w_1c_1+w_2c_2\) to transfer a multiple of one weight between coefficients. The integer parameter \(k\) is a search choice; signed coefficients are legitimate results, and the consult's matrix derivation should be reconciled with the scalar identity's sign and row/column convention before implementation.
+Use the identity `w1(c1-k*w2)+w2(c2+k*w1)=w1*c1+w2*c2` to transfer a multiple
+of one weight between coefficients. The integer parameter is a search choice;
+signed coefficients are legitimate results. Reconcile the consult's matrix
+orientation with its scalar identity before implementation.
 
 ### Follow-up 4 — Coefficient Teleportation / Bilinear Commutator Swap
 
 **Candidate** · [consult.md, Coefficient Teleportation](../consult.md#L175)
 
-Swap the pairing of two coefficients and compensate with the exact correction \((w_2-w_1)(c_2-c_1)\). The correction can be negative, so a candidate must retain its sign and be evaluated as part of the complete expression rather than treated as an informal penalty.
+Swap the pairing of two coefficients and compensate with the exact correction
+`(w2-w1)(c2-c1)`. The correction may be negative and remains an explicit part
+of the complete expression.
 
 ### Follow-up 5 — Bilinear Centering
 
 **Candidate** · [consult.md, Bilinear Centering](../consult.md#L193)
 
-Choose anchors for both factor sequences and expand each product into the common anchor term, two linear offset sums, and a residual offset product-sum. Integer anchors keep this within the current exact-integer language; rational means would require an explicit rational domain or exact-quotient construction.
+Choose anchors for both factor sequences and expand each product into the
+common anchor term, two linear offset sums, and a residual offset product-sum.
+Integer anchors keep this within the current exact-integer domain; rational
+means require an explicit rational domain or exact-quotient construction.
 
 ### Follow-up 6 — Unimodular Dual Shear
 
 **Candidate** · [consult.md, Unimodular Dual Shear](../consult.md#L210)
 
-Apply an integer shear to one factor sequence and the inverse shear to the other, preserving the dot product while potentially reducing a large weight by a Euclidean step. The scalar identity is useful, but the displayed matrix orientation in the consult must first be made consistent with the chosen vector convention.
+Apply an integer shear to one factor sequence and the inverse shear to the
+other, preserving the dot product while potentially reducing a large weight
+by a Euclidean step. Make the matrix orientation consistent with the chosen
+vector convention first.
 
 ### Follow-up 7 — Hadamard Polarization
 
 **Candidate** · [consult.md, Hadamard Polarization](../consult.md#L223)
 
-Replace a two-term dot product with a midpoint/sum term plus a half-difference/difference term, exposing round sums and small corrections. The division by two is integral when the paired weights have matching parity (or the corresponding coefficient-side parity condition is used); enforce that condition before constructing the expression.
+Replace a two-term dot product with a midpoint/sum term plus a
+half-difference/difference term. Enforce the parity condition that makes the
+half-values integral before constructing the expression.
 
 ### Follow-up 8 — Diagonal Square Completion
 
 **Candidate** · [consult.md, Diagonal Square Completion](../consult.md#L240)
 
-Rewrite a pair using the product of the two sums minus the crossed pairing, or use the related identity for two squares. This is valuable only when the crossed expression itself becomes simpler; the rule should expose that expression explicitly and let the optimizer price the complete derivation rather than assuming the identity is beneficial.
+Rewrite a pair using the product of the two sums minus the crossed pairing, or
+use the related identity for two squares. Expose and price the crossed
+expression explicitly; the identity is not necessarily beneficial.
+
+## New compositional rules
+
+The following rules were added from the design discussion in this repository.
+They are **new proposals**, not entries copied from consult.md; no consult
+links are claimed for them.
+
+### Unit Coefficient Extraction
+
+**Implemented** · New proposal from the compositional evaluation design
+
+At one selected axis, apply `w*c = w + w*(c-1)` for positive integer factors
+with `c > 1`. The extracted left factor becomes an explicit addend, while the
+residual `DotProduct` retains all original axes and the decremented right
+component. One unit is extracted per application; a typed witness records the
+axis, extracted value, and side.
+
+### Ones-Vector Reduction
+
+**Implemented** · New proposal from the compositional evaluation design
+
+Replace a `DotProduct` whose left or right vector consists entirely of ones
+with an explicit `VectorSum` of the opposite vector. This is a separate rule,
+not an identity silently applied by a constructor or hidden inside GCD
+extraction. `VectorSum` preserves a shifted vector, axes, and per-axis offset
+operations for later interpreters.
+
+### Constant-Coefficient Block Split
+
+**Implemented** · New proposal from the compositional evaluation design
+
+Split a `DotProduct` into a sum of independent dot products at contiguous runs
+of equal right-vector coefficients. The current rule requires at least two
+runs and at least two axes in every run. It preserves original `AxisId` values
+in each block. When blocks have matching length and corresponding weights
+share a uniform offset, it represents the later block as a `ShiftedVector`
+relative to the first block; existing shifts are composed rather than applied
+twice. A typed witness records the axis partition, coefficient levels, and
+offsets. This exposes independent residual tasks without flattening the blocks.
+
+### Uniform Vector-Offset Distribution
+
+**Implemented** · New proposal from the compositional evaluation design
+
+For a dot product containing a shifted factor vector, distribute the uniform
+offset into a dot product of the base vector and a scaled vector sum of the
+opposite vector. This is a separate algebraic rule whose witness records the
+affected vector side, offset, and axes. Keeping it explicit preserves the
+option to price the distribution as one operation or to inspect its axis-level
+effects later.
 
 ## Cost and calibration notes
 
-The intended cost model prices both rewrite applications and primitive arithmetic operations, with costs potentially depending on the full application context. The packaged default profile is provisional relative effort, not measured calculator behaviour. Do not treat its numbers as facts, fixed priorities, or evidence that one rule is intrinsically better.
+The intended cost model prices rewrite applications and primitive arithmetic
+operations, with costs potentially depending on the full application context.
+Primitive operation sites retain expression path, vector axis, and vector side;
+shifted-vector construction is exposed as per-axis addition. This permits later
+models to price transposition per axis or estimate addition effort from operand
+digits and carry propagation without changing the domain or optimizer.
 
-Calibration exercises should estimate the effort of a clearly specified action. In particular, keep the unit of a rewrite stable: an atomic divisor transfer and a compound sequence of transfers are not the same observation. A rule implementation must not bake in a preferred ranking; the cost model owns that judgement.
+The packaged default profile is provisional relative effort, not measured
+calculator behaviour. Do not treat its numbers as facts, fixed priorities, or
+evidence that one rule is intrinsically better. The current search objective
+does not yet assign a separate price to working-memory occupancy or evaluation
+task scheduling; the evaluation plan preserves that information for a future
+interpreter.
 
 ## Adding or changing a rule
 
-When a rule is implemented, update this concordance in the same change: mark its status, record its stable rule ID, state its effective preconditions and behaviour in your own words, link to its consult source where one exists, and note any mathematical caveat that future work must preserve. Also update the implementation catalogue and cost profile as required by the code contract. If a rule is new rather than derived from consult.md, say so explicitly instead of inventing provenance.
+When a rule is implemented, update this concordance in the same change: mark
+its status, record its stable rule ID, state its effective preconditions and
+behaviour in your own words, link to its consult source where one exists, and
+note mathematical caveats future work must preserve. Also update the
+implementation catalogue, tests, and cost profile as required. If a rule is a
+new proposal rather than derived from consult.md, say so explicitly instead of
+inventing provenance.
 
-Do not silently change a rule's meaning under an existing name. If the contract materially changes, record the change here and keep the derivation/tests aligned.
+Do not silently change a rule's meaning under an existing name. If the
+contract materially changes, record the change here and keep the derivation,
+witness, and tests aligned.

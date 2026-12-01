@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence
 
 from .domain import (
     Difference,
+    DotProduct,
     ExactQuotient,
     Expression,
     IntegerLiteral,
@@ -12,13 +13,17 @@ from .domain import (
     Power,
     Product,
     Sum,
+    VectorSum,
+    ShiftedVector,
+    Vector,
+    VectorExpression,
 )
 
 ExpressionPath = tuple[int, ...]
 
 
 def make_sum(terms: Sequence[Expression]) -> Expression:
-    """Build the smallest sum node that preserves all supplied summands."""
+    """Build the smallest sum node; unlike arithmetic normalization, retain all other syntax."""
     selected = tuple(terms)
     if not selected:
         return IntegerLiteral(0)
@@ -28,35 +33,25 @@ def make_sum(terms: Sequence[Expression]) -> Expression:
 
 
 def make_product(left: Expression, right: Expression) -> Expression:
-    """Build a product while removing multiplicative identity operands."""
-    if isinstance(left, IntegerLiteral):
-        if left.value == 0:
-            return left
-        if left.value == 1:
-            return right
-    if isinstance(right, IntegerLiteral):
-        if right.value == 0:
-            return right
-        if right.value == 1:
-            return left
+    """Construct multiplication without erasing identity factors or operand order."""
     return Product(left, right)
 
 
 def expression_from_linear_form(form: LinearForm) -> Expression:
-    """Translate a validated sparse form into the general expression language."""
-    terms = tuple(
-        make_product(
-            IntegerLiteral(term.weight.value),
-            IntegerLiteral(term.coefficient.value),
-        )
-        for term in form.terms
+    """Translate a sparse form into its original paired-vector representation."""
+    return DotProduct(
+        Vector.from_values(tuple(term.weight.value for term in form.terms)),
+        Vector.from_values(tuple(term.coefficient.value for term in form.terms)),
     )
-    return make_sum(terms)
 
 
 def children(expression: Expression) -> tuple[Expression, ...]:
-    """Return immediate children in stable presentation order."""
-    if isinstance(expression, IntegerLiteral):
+    """Return immediate scalar-expression children in stable presentation order.
+
+    DotProduct vectors are structured payloads, not scalar expression children;
+    their axes and values are inspected by vector-aware rules and interpreters.
+    """
+    if isinstance(expression, (IntegerLiteral, DotProduct, VectorSum)):
         return ()
     if isinstance(expression, Sum):
         return expression.terms
@@ -72,7 +67,7 @@ def children(expression: Expression) -> tuple[Expression, ...]:
 
 
 def walk(expression: Expression, path: ExpressionPath = ()) -> Iterator[tuple[ExpressionPath, Expression]]:
-    """Yield the root and every descendant, in deterministic preorder."""
+    """Yield the root and every scalar-expression descendant, in deterministic preorder."""
     yield path, expression
     for index, child in enumerate(children(expression)):
         yield from walk(child, path + (index,))
@@ -95,8 +90,8 @@ def replace_at_path(
     path: ExpressionPath,
     replacement: Expression,
 ) -> Expression:
-    """Return a copy with exactly one subtree replaced (copy-on-write)."""
-    if not isinstance(replacement, (IntegerLiteral, Sum, Difference, Product, ExactQuotient, Power)):
+    """Return a copy with exactly one scalar-expression subtree replaced (copy-on-write)."""
+    if not isinstance(replacement, (IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)):
         raise TypeError("replacement must be an Expression")
     _validate_path(path)
     if not path:
@@ -117,18 +112,59 @@ def replace_at_path(
         return ExactQuotient(updated[0], updated[1])
     if isinstance(expression, Power):
         return Power(updated[0], expression.exponent)
-    raise ValueError("an integer literal cannot have a child path")
+    raise ValueError("a leaf expression cannot have a child path")
 
 
 def node_count(expression: Expression) -> int:
-    """Count the full expression tree, including literal leaves."""
+    """Count syntax nodes, including each retained vector component as a node."""
+    if isinstance(expression, DotProduct):
+        return 1 + _vector_node_count(expression.left) + _vector_node_count(expression.right)
+    if isinstance(expression, VectorSum):
+        return 1 + _vector_node_count(expression.vector)
     return 1 + sum(node_count(child) for child in children(expression))
 
 
+def render_vector(vector: VectorExpression) -> str:
+    """Render a literal or affine-shifted vector without expanding its structure."""
+    if isinstance(vector, ShiftedVector):
+        base = "[" + " ".join(str(value) for value in vector.base.values) + "]"
+        ones = "[" + " ".join("1" for _ in vector.base.values) + "]"
+        if vector.offset >= 0:
+            shift = f" + {vector.offset} × {ones}"
+        else:
+            shift = f" − {abs(vector.offset)} × {ones}"
+        return f"({base}{shift})"
+    return "[" + " ".join(str(value) for value in vector.values) + "]"
+
+
+def render_problem(expression: Expression) -> str:
+    """Render an original dot-product problem as two vertically aligned square-bracket rows."""
+    if isinstance(expression, VectorSum):
+        if isinstance(expression.vector, ShiftedVector):
+            return f"Σ({render_vector(expression.vector)})"
+        return " + ".join(str(value) for value in expression.vector.values)
+    if isinstance(expression, DotProduct):
+        left_vector, right_vector = expression.aligned_vectors
+        if isinstance(left_vector, ShiftedVector) or isinstance(right_vector, ShiftedVector):
+            return render_vector(left_vector) + "\n" + render_vector(right_vector)
+        left = tuple(str(value) for value in left_vector.values)
+        right = tuple(str(value) for value in right_vector.values)
+        widths = tuple(max(len(a), len(b)) for a, b in zip(left, right))
+        left_row = "[ " + "  ".join(value.rjust(width) for value, width in zip(left, widths)) + " ]"
+        right_row = "[ " + "  ".join(value.rjust(width) for value, width in zip(right, widths)) + " ]"
+        return left_row + "\n" + right_row
+    return render(expression)
+
+
 def render(expression: Expression) -> str:
-    """Render a compact, unambiguous human-readable arithmetic expression."""
+    """Render a compact, structurally faithful arithmetic expression."""
     if isinstance(expression, IntegerLiteral):
         return str(expression.value)
+    if isinstance(expression, DotProduct):
+        left_vector, right_vector = expression.aligned_vectors
+        return f"{render_vector(left_vector)} · {render_vector(right_vector)}"
+    if isinstance(expression, VectorSum):
+        return render_problem(expression)
     if isinstance(expression, Sum):
         return " + ".join(_render_child(term, parent="sum") for term in expression.terms)
     if isinstance(expression, Difference):
@@ -150,11 +186,13 @@ def render(expression: Expression) -> str:
 
 def _render_child(expression: Expression, *, parent: str) -> str:
     rendered = render(expression)
-    if isinstance(expression, (Sum, Difference)) and parent in {
+    if isinstance(expression, (Sum, Difference, VectorSum)) and parent in {
         "sum", "product", "power", "quotient", "difference-right",
     }:
         return f"({rendered})"
     if isinstance(expression, Difference) and parent == "difference-left":
+        return f"({rendered})"
+    if isinstance(expression, DotProduct) and parent in {"product", "power"}:
         return f"({rendered})"
     if parent == "power" and isinstance(expression, (Product, ExactQuotient, Power)):
         return f"({rendered})"
@@ -166,3 +204,9 @@ def _render_child(expression: Expression, *, parent: str) -> str:
 def _validate_path(path: ExpressionPath) -> None:
     if not isinstance(path, tuple) or any(type(index) is not int or index < 0 for index in path):
         raise ValueError("expression path must contain non-negative integer indices")
+
+
+def _vector_node_count(vector: VectorExpression) -> int:
+    """Count the vector constructor, its retained components, and affine wrapper."""
+    wrapper = 1 if isinstance(vector, ShiftedVector) else 0
+    return 1 + wrapper + len(vector.components)

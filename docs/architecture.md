@@ -2,46 +2,201 @@
 
 ## Design objective
 
-Compositionality is the primary architectural property. The arithmetic domain, each rewrite rule, the cost policy, and the search strategy should be independently replaceable. Types establish the contracts first; implementation follows. This design applies the repository's ADR-0000 and ADR-0012.
+Compositionality is the primary architectural property. The arithmetic syntax,
+vector operations, individual rewrite rules, evaluation planning, cost policy,
+and search strategy are separate collaborators. Each must be replaceable
+without reconstructing information owned by another.
 
-## Dependency direction
+The governing design law is type-first: legal states and collaborator contracts
+are established by types before control flow. This architecture applies the
+repository's ADR-0000 and ADR-0012.
 
-The integration caller translates its arithmetic value to LinearForm. The input adapter creates an Expression; the optimizer receives an immutable RewriteCatalogue, a CostModel, and explicit SearchLimits. Rules depend only on expression values and the rule API. The expression domain imports neither rules nor optimizer. Presentation is a pure projection of the result.
+## Arithmetic syntax as an initial algebra
 
-## Arithmetic values
+The immutable `Expression` sum type is the syntax of the arithmetic language.
+Its constructors include integer literals, paired-vector dot products, vector
+sums, ordinary sums, differences, products, exact quotients, and powers. The
+constructors preserve structure rather than normalizing expressions to their
+integer denotation.
 
-LinearForm is the validated MAC input: a non-empty immutable sequence of positive integer weight/coefficient pairs with strictly increasing weights. Intermediate rewrites use the larger closed Expression union: signed integer literals, sums, differences, products, exact quotients, and non-negative powers. Exact quotients reject zero denominators and non-integral results at construction. Arithmetic and equivalence checks use arbitrary-precision integers only.
+`ExpressionAlgebra[T]` describes an interpretation of every constructor.
+`fold_expression` is its catamorphism: a caller supplies an algebra and the
+same syntax can be interpreted as an exact integer, a node count, a rendering,
+or another derived view. `expression_value` is the exact-integer
+interpretation.
 
-The wider expression type is intentional. Restricting every intermediate to positive sparse pairs would make subtraction corrections, signed recodings, and exact intermediate quotients unrepresentable.
+Equal integer values do not imply interchangeable expression states. The
+optimizer searches structurally distinct expressions; it does not quotient
+them by denotation. This is intentional: equivalent expressions can have
+different derivations, vector axes, operation trees, pending work, and human
+evaluation costs.
 
-## Rewrite contract
+## Vectors and dot products
 
-A RewriteRule has a stable rule_id and returns finite local RuleCandidate values for one expression node. It neither owns search nor costs. RewriteCatalogue composes rule implementations immutably; extend() returns a new catalogue and rejects duplicate IDs.
+`LinearForm` is the validated input boundary for the initial MAC shape: a
+non-empty immutable sequence of positive integer weight/coefficient pairs
+with strictly increasing weights. `expression_from_linear_form` translates it
+to a first-class `DotProduct`; it does not flatten the paired vectors into a
+sum of products.
 
-The application boundary builds a RewriteApplication containing the source expression, path, replacement, resulting expression, and explanation. Its constructor validates the path, validates copy-on-write replacement, and checks exact whole-expression value preservation before the optimizer can see the application.
+`Vector` is an immutable ordered sequence of integer components, each carrying
+a stable `AxisId`. An axis identity is not inferred from its current tuple
+position. Selection, component changes, and factor transposition preserve the
+original identities. `DotProduct` requires both vectors to have exactly the
+same axis-identity set. Pairing is by `AxisId`, not incidental storage order;
+the left vector's order is the canonical presentation and evaluation order.
+`DotProduct.aligned_vectors` exposes that canonical order to consumers.
+
+`ShiftedVector` represents a vector as a base vector plus one uniform integer
+offset on every component. It is not eagerly expanded into unrelated integer
+literals. A block split can therefore retain a relationship such as
+`[1 2 3] + 5 × [1 1 1]`, including when the source vector already had an
+independent offset.
+
+`VectorSum` is an explicit expression constructor for summing a vector's
+components. In particular, an all-ones dot-product reduction produces
+`VectorSum` rather than flattening the vector into literals. This preserves a
+shifted vector's source structure, axis identities, and per-axis offset
+operations for subsequent interpreters.
+
+Intermediate vectors can contain zero or signed integer components where a
+rewrite requires them. The stricter positive-value and ordering conditions
+belong to `LinearForm`, not to every intermediate representation.
+
+## Rewrite contract and typed evidence
+
+A `RewriteRule` has a stable `rule_id` and returns finite local
+`RuleCandidate` values for one expression node. It owns its algebra and exact
+applicability conditions; it does not own search, evaluation planning, or cost
+policy. `RewriteCatalogue` composes rules immutably, and `extend()` returns a
+new catalogue.
+
+Every `RewriteApplication` carries:
+
+- the before and after whole expressions;
+- the path and the before/after matched subexpressions;
+- a human-readable explanation; and
+- a typed `RuleWitness` containing structured facts specific to the rewrite.
+
+The witness is data, not prose. Examples include the exact axes transposed,
+the two GCDs and axis universe, the coefficient baseline, the radix and digit
+positions, and the block partition and uniform offsets. Cost interpreters can
+inspect those facts without parsing explanations or attempting to reconstruct
+discarded information from the result.
+
+The application boundary checks path validity, copy-on-write replacement,
+witness/rule identity, and exact whole-expression value preservation before
+search receives an application. A candidate that violates its preconditions
+must not be emitted; a value-changing candidate is rejected at this boundary.
+
+Rules are local. Composition is achieved by applying one checked result as the
+next rule's input. In particular, local factor transposition, GCD extraction,
+unit coefficient extraction, ones-vector reduction, and block splitting are
+separate applications rather than one macro hidden inside the optimizer.
+
+## Evaluation plans: residual tasks and pending operations
+
+`EvaluationPlan` is separate from both `Expression` and `RewritePlan`'s
+mathematical derivation. It contains:
+
+- independently resolvable `EvaluationTask` values, each holding a residual
+  expression;
+- an assembly expression made from literals, named task references, and
+  explicit pending arithmetic operations; and
+- an explicit task resolution order.
+
+The assembly is a multi-hole expression context. It may retain arbitrary
+subexpressions and combine any number of task results; it is not restricted to
+a single accumulator or one continuation hole. For example, an assembly can
+retain `5 + 3 × □t1`, or combine three independent tasks as
+`□t1 + □t2 + 5 × □t3`. A pending operation is inspectable data, not an opaque
+Python closure.
+
+The default evaluation planner identifies dot products and vector sums as
+residual tasks, and can isolate sums beneath multiplication while retaining
+the multiplier in the assembly. It produces a conservative schedule in
+expression order. `EvaluationPlanner` is an independent injected protocol, so a
+later scheduler can choose another decomposition or task order without
+changing the `EvaluationPlan` representation.
+
+The plan validates that task references are bound to declared task IDs and
+that resolving the complete assembly produces the source expression's exact
+value. Its trace records the focus task and the pending assembly before and
+after each substitution. The human-facing renderer shows those pending
+operations and residual tasks explicitly.
+
+The rewrite derivation explains why the expression is equivalent. The
+evaluation plan explains what the human evaluates and what remains to be done
+with each result. They must not be conflated.
+
+## Cost model and structural preservation
+
+`CostModel` is injected and must provide a stable identity and stable costs for
+the duration of one search. `rewrite_cost` receives the complete
+`RewriteApplication`, including its typed witness. `primitive_cost` receives a
+`PrimitiveOperation` with operation kind, exact operands and result, plus an
+`OperationSite` containing expression path, optional `AxisId`, and optional
+vector side.
+
+A dot product is interpreted as per-axis multiplications followed by additions
+in retained axis order. Shifted-vector component construction is exposed as a
+per-axis addition with its source side recorded. A `VectorSum` is interpreted
+as its per-axis offset additions, if any, followed by ordered additions of the
+components. Thus a future interpreter can price transposition per axis,
+inspect operand magnitudes, or estimate carry propagation without reconstructing
+axes or operation order from a scalar result.
+
+The initial `CostProfile` is a strict, versioned TOML table with separate
+rewrite and primitive-operation prices. Its packaged values are provisional
+relative-effort weights, not empirically calibrated human measurements. Custom
+`CostModel` implementations can inspect richer context without changing rules
+or the optimizer.
+
+The current search objective prices rewrite applications and the explicit
+primitive-operation tree. It preserves the `EvaluationPlan` and its task order,
+but does not yet assign a separate cost to working-memory occupancy or task
+scheduling. Those are future interpretations of preserved structure, not
+claims already covered by the current objective.
 
 ## Optimizer contract
 
-For a path P ending in expression E, the objective is the sum of rewrite-step costs plus the primitive-operation cost of E.
+The objective is accumulated rewrite cost plus the primitive-operation cost of
+the terminal expression.
 
-Rewrite and primitive-operation costs are non-negative. The default strategy is bounded Dijkstra search over the directed rewrite graph. Search is bounded by expansion count, rewrite depth, expression node count, and generated application count. It retains a Pareto frontier per expression over (rewrite depth, accumulated rewrite cost); a label dominated on both axes can be discarded without losing a continuation available to a shallower, no-more-expensive route.
+The initial strategy is bounded Dijkstra search over the directed graph of
+exact, value-preserving rewrite applications. It has explicit limits on
+expansions, rewrite depth, expression size, and generated applications. The
+per-expression frontier retains non-dominated labels by rewrite depth and
+accumulated rewrite cost.
 
-The application budget is checked before requesting the next lazy RewriteApplication; no application beyond the configured count is constructed or value-checked. Reaching that budget is conservatively reported as application_limit, because the optimizer does not inspect one extra candidate merely to determine whether more work remained.
+A complete result means the reachable graph within the invocation's explicit
+bounds was exhausted or pruned by the cost bound. An expansion or application
+limit means search was truncated. A truncated result remains a valid
+best-known replayable plan but is not claimed to be globally cheapest.
 
-complete means the reachable graph within the invocation's explicit depth/size bounds was exhausted or pruned by the cost bound. expansion_limit and application_limit mean search was truncated. A truncated result remains a valid best-known replayable plan but is not claimed to be globally cheapest.
-
-The callable Optimizer protocol is the search-strategy seam. Any replacement must return the same OptimizationResult contract.
-
-## Cost model and calibration
-
-CostModel is an injected deterministic policy with a stable identity, a rewrite-cost function receiving the complete RewriteApplication, and a primitive-cost function receiving operation kind, exact operands, and exact result. One invocation requires a stable immutable snapshot; changing costs during search invalidates the search assumptions and plan reproducibility.
-
-The first concrete profile is a strict, versioned TOML table. Rewrite costs and primitive-operation costs are separate. Missing costs for enabled rules fail before search. The packaged profile is a provisional relative-effort prior, not measured human data. Future exercise-derived calibration can implement CostModel without changing the optimizer or rule contracts.
+The callable `Optimizer` protocol is the search-strategy seam. The
+`EvaluationPlanner` is a separate seam. Replacing either does not require
+changing the arithmetic syntax, rule contracts, or evaluation-plan
+representation.
 
 ## Presentation
 
-Presentation is a pure function of OptimizationResult. It renders the initial expression, each rule and intermediate expression, final evaluation, exact value, cost decomposition, and search-completion status. It owns no session, persistence, or UI state.
+The original `DotProduct` problem is rendered as two aligned square-bracket
+vector rows, one above the other. Intermediate vector states retain that form,
+including explicit factors and affine shifts. Each rewrite step is presented
+with its rule identity and explanation. The final evaluation presentation
+exposes residual tasks and pending operations instead of hiding them in an
+opaque continuation.
+
+Presentation is a pure projection of `OptimizationResult`. It owns no session,
+persistence, or UI state.
 
 ## Adding a rule
 
-State mathematical preconditions and exact identity; implement one immutable RewriteRule; emit finite candidates only when the preconditions hold; add it to an explicit catalogue; add its price to each profile enabling it; test both applicability and refusal, exact value preservation, and composition with an existing rule where meaningful. The search implementation should not need modification merely because a rule is added.
+State the exact identity and integral preconditions first. Implement one
+independently reviewable rule module, emit finite candidates only when the
+preconditions hold, attach a structured witness for facts later interpreters
+may need, register the rule in an explicit catalogue, add a cost to each
+profile enabling it, and test applicability, refusal, exact value preservation,
+and composition. Update the rewrite-rule concordance in the same change. The
+optimizer should not need modification merely because a rule is added.

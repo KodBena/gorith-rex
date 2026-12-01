@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..domain import Expression, IntegerLiteral, Product, Sum
+from ..domain import DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum
 from ..expression import make_product, make_sum
 from .api import RuleCandidate
+from .witnesses import AbelSuffixWitness
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,32 @@ class AbelSuffixRule:
         return "abel_suffix_transformation"
 
     def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+        if isinstance(expression, DotProduct):
+            if isinstance(expression.left, ShiftedVector) or isinstance(expression.right, ShiftedVector):
+                return ()
+            pairs = expression.axis_pairs
+            if any(weight <= 0 or coefficient <= 0 for _, weight, coefficient in pairs):
+                return ()
+            weights = tuple(weight for _, weight, _ in pairs)
+            if any(left >= right for left, right in zip(weights, weights[1:])):
+                return ()
+            deltas = (weights[0],) + tuple(
+                right - left for left, right in zip(weights, weights[1:])
+            )
+            coefficients = tuple(coefficient for _, _, coefficient in pairs)
+            suffix_terms = tuple(
+                make_product(
+                    IntegerLiteral(deltas[index]),
+                    make_sum(tuple(IntegerLiteral(value) for value in coefficients[index:])),
+                )
+                for index in range(len(pairs))
+            )
+            return (RuleCandidate(
+                make_sum(suffix_terms),
+                "Replace the weights by successive differences and the coefficients by suffix sums.",
+                AbelSuffixWitness(tuple(axis for axis, _, _ in pairs), deltas),
+            ),)
+
         if not isinstance(expression, Sum) or len(expression.terms) < 2:
             return ()
         pairs: list[tuple[int, int]] = []

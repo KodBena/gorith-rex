@@ -1,24 +1,52 @@
-"""R1: extract common divisors from every weight and coefficient."""
+"""R1: extract common divisors from each side of a dot product."""
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
 from math import gcd
 
-from ..domain import Expression, IntegerLiteral, Product, Sum
+from ..domain import DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, Vector, VectorComponent
 from ..expression import make_product
 from .api import RuleCandidate
+from .witnesses import VectorGcdExtractionWitness
 
 
 @dataclass(frozen=True, slots=True)
 class GcdExtractionRule:
-    """Extract the GCD of the weight row and coefficient row of a sum of products."""
+    """Extract the GCD of each positive factor vector while retaining dot-product syntax."""
 
     @property
     def rule_id(self) -> str:
         return "gcd_extraction"
 
     def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+        if isinstance(expression, DotProduct):
+            if isinstance(expression.left, ShiftedVector) or isinstance(expression.right, ShiftedVector):
+                return ()
+            left_values = expression.left.values
+            right_values = tuple(right for _, _, right in expression.axis_pairs)
+            if any(value <= 0 for value in left_values + right_values):
+                return ()
+            left_gcd = _gcd_all(left_values)
+            right_gcd = _gcd_all(right_values)
+            if left_gcd == right_gcd == 1:
+                return ()
+            axes = expression.left.axes
+            reduced_left = Vector(tuple(
+                VectorComponent(component.axis, component.value // left_gcd)
+                for component in expression.left.components
+            ))
+            reduced_right = Vector(tuple(
+                VectorComponent(component.axis, component.value // right_gcd)
+                for component in expression.right.components
+            ))
+            factor = left_gcd * right_gcd
+            return (RuleCandidate(
+                make_product(IntegerLiteral(factor), DotProduct(reduced_left, reduced_right)),
+                f"Extract {left_gcd} from the left vector and {right_gcd} from the right vector.",
+                VectorGcdExtractionWitness(left_gcd, right_gcd, axes),
+            ),)
+
         if not isinstance(expression, Sum):
             return ()
         pairs = _positive_integer_products(expression.terms)
@@ -34,9 +62,8 @@ class GcdExtractionRule:
         )
         inner = Sum(reduced)
         factor = weight_gcd * coefficient_gcd
-        replacement = make_product(IntegerLiteral(factor), inner)
         return (RuleCandidate(
-            replacement,
+            make_product(IntegerLiteral(factor), inner),
             f"Extract common factor {weight_gcd} from the weights and "
             f"{coefficient_gcd} from the coefficients (combined factor {factor}).",
         ),)

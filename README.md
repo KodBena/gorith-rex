@@ -2,12 +2,13 @@
 
 `gorith-rex` is an independent, typed expression-rewriting engine for human
 arithmetic. It accepts a sparse positive-integer linear form (the shape of a
-`gorith` MAC allocation), searches composable value-preserving rewrites, and
-returns a replayable derivation plus a costed evaluation recommendation.
+`gorith` MAC allocation), preserves it as a paired-vector dot product, searches
+composable value-preserving rewrites, and returns a replayable derivation plus
+a compositional human evaluation plan.
 
 The repository is deliberately independent of `gorith`: it has no runtime
 imports from that project, no cache/session/persistence code, and no UI
-framework. A caller translates its own arithmetic input into `LinearForm` and
+framework. A caller translates its arithmetic input into `LinearForm` and
 owns when and where to display the result.
 
 ## Install and try
@@ -38,62 +39,73 @@ result = optimize_linear_form(form, default_catalogue(), costs)
 print(render_optimization(result))
 ```
 
-`src/gorith_rex/default-costs.toml` is an explicitly **provisional** relative-effort
-profile. Its values are illustrative starting weights, not empirical claims
-about any particular calculator. Replace it with a named profile once
-exercise-derived estimates exist. A custom TOML profile can be loaded explicitly:
+The initial problem is preserved as two aligned vector rows, not flattened into
+a scalar sum:
 
-```python
-from pathlib import Path
-from gorith_rex import load_cost_profile
-
-costs = load_cost_profile(Path("costs.toml"))
+```text
+[ 3  7  10 ]
+[ 5  6   5 ]
 ```
 
-## Architectural contract
+For direct use, `DotProduct`, `Vector`, `ShiftedVector`, `VectorSum`, and stable
+`AxisId` values are public domain types. A dot product pairs its components by
+axis identity, preserving those identities when one factor is transposed or a
+block is selected. `ShiftedVector` retains common offsets such as
+`[1 2 3] + 5 × [1 1 1]` without expanding the relationship into unrelated
+literals.
 
-- Arithmetic expressions are immutable exact-integer values. The expression
-  language includes sums, differences, products, exact quotients and powers;
-  signed intermediate values are representable.
-- A rewrite rule is an independent collaborator implementing the
-  `RewriteRule` protocol. It proposes local `RuleCandidate` replacements and
-  has no dependency on the optimizer.
-- The rewrite boundary turns candidates into `RewriteApplication` values and
-  checks that replacing the selected subtree preserves the value of the whole
-  expression.
-- A `RewriteCatalogue` composes rules explicitly. Extending it returns a new
-  catalogue and never mutates the old one.
-- The callable `Optimizer` contract separates search strategy from the domain,
-  catalogue and costs. The initial bounded-Dijkstra implementation is
-  replaceable without changing those collaborators; each strategy returns the
-  same replayable `OptimizationResult` contract.
-- Cost profiles separately price rewrite applications and primitive arithmetic
-  operations. The `CostModel` protocol receives the full rewrite or operation
-  context, so later calibrated models need not be limited to a flat per-rule
-  price.
+## Arithmetic syntax and interpretation
 
-See [the architecture note](docs/architecture.md),
-[the rule catalogue](docs/rewrite-catalogue.md), and
-[the gorith integration seam](docs/integration.md).
+The immutable `Expression` constructors form an initial algebra.
+`fold_expression` is its catamorphism: independent interpreters can give the
+same syntax exact-integer, rendering, node-count, or cost interpretations.
+`expression_value` is the exact-integer interpretation. Equal integer values
+do not imply structurally interchangeable expressions.
 
-## Search semantics
+Every rewrite application carries typed evidence in addition to its
+explanation. The evidence retains facts such as affected axes, block
+partitions, divisors, and uniform offsets. This is available to future cost
+models without parsing prose or reconstructing facts from the result.
 
-The first optimizer is bounded Dijkstra search over the directed rewrite graph.
-Its objective is accumulated rewrite cost plus the primitive-operation cost of
-the final expression. Search limits cap expansions, rewrite depth, expression
-size, and generated applications. An incomplete search still returns the best
-plan found, but identifies the limit that stopped exploration; it does not claim
-a global optimum.
+## Compositional evaluation
 
-Every rule application is checked for exact value preservation before entering
-the search. The initial expression and final plan are checked again at the plan
-boundary. These are correctness guarantees; the estimated cost is a configurable
-model, not a proof of human effort.
+`RewritePlan` contains a separate `EvaluationPlan`. It consists of named,
+independently resolvable residual tasks and an inspectable multi-hole assembly
+expression containing task references and pending operations. For example,
+a plan can retain `3 × □t1` while task `t1` resolves `8 + 11 + 5`; several
+tasks can also be resolved independently and substituted into a larger
+pending expression. These are data structures, not opaque Python closures.
 
-## Current scope
+`EvaluationPlanner` is replaceable independently of the optimizer. Different
+planners can choose different decompositions or task orders without changing
+the mathematical expression, rewrite contracts, or evaluation-plan
+representation.
 
-The first library contains global GCD extraction, local factor transposition,
-equal-coefficient coalescing, minimum-baseline peeling, Abel suffix
-transformation, and radix digit transposition. Other rules in `consult.md` are
-candidates for subsequent independent additions, not silently assumed to be
-implemented or proven by their presence in the consult.
+See the [architecture contract](docs/architecture.md), the
+[rewrite-rule concordance](docs/rewrite-catalogue.md), and the
+[gorith integration seam](docs/integration.md).
+
+## Current built-in rules
+
+The built-in catalogue includes global GCD extraction, per-axis local factor
+transposition, equal-coefficient coalescing, minimum-baseline peeling, Abel
+suffix transformation, radix digit transposition, unit coefficient
+extraction, ones-vector reduction, uniform vector-offset distribution, and
+constant-coefficient block splitting. Other rules in `consult.md` remain
+candidates until implemented and tested.
+
+## Costs and search
+
+The default optimizer uses bounded Dijkstra search. Its current objective is
+rewrite cost plus primitive-operation cost. Search limits cap expansions,
+rewrite depth, expression size, and generated applications. An incomplete
+search returns a best-known plan but does not claim a global optimum.
+
+`CostModel` receives full rewrite witnesses and primitive operations with
+exact operands, expression paths, and optional vector-axis identities. This
+preserves information needed for later models that price per-axis
+transpositions or estimate addition effort from operand digits and carry
+propagation. The packaged profile is provisional relative effort, not
+empirically calibrated human data. The current objective does not yet assign a
+separate price to working-memory occupancy or evaluation-task scheduling;
+the evaluation plan preserves that structure for a future interpreter.

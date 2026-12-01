@@ -4,10 +4,14 @@ from __future__ import annotations
 from .abel import AbelSuffixRule
 from .api import RewriteCatalogue
 from .baseline import MinimumBaselinePeelingRule
+from .block_split import ConstantCoefficientBlockSplitRule
 from .coalesce import EqualCoefficientCoalescingRule
 from .gcd import GcdExtractionRule
+from .ones import OnesVectorReductionRule
+from .offset_distribution import UniformVectorOffsetDistributionRule
 from .radix import RadixDigitTransposeRule
 from .transposition import LocalFactorTranspositionRule
+from .unit_extraction import UnitCoefficientExtractionRule
 
 
 def default_catalogue() -> RewriteCatalogue:
@@ -19,4 +23,8 @@ def default_catalogue() -> RewriteCatalogue:
         MinimumBaselinePeelingRule(),
         AbelSuffixRule(),
         RadixDigitTransposeRule(),
+        UnitCoefficientExtractionRule(),
+        OnesVectorReductionRule(),
+        UniformVectorOffsetDistributionRule(),
+        ConstantCoefficientBlockSplitRule(),
     ))

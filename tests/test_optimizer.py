@@ -9,19 +9,23 @@ from gorith_rex.domain import Expression, LinearForm, expression_value
 from gorith_rex.expression import expression_from_linear_form, render
 from gorith_rex.optimizer import OptimizationResult, SearchLimits, optimize
 from gorith_rex.costs import CostModel
+from gorith_rex.evaluation import EvaluationPlan
 from gorith_rex.rules import RewriteCatalogue
 from gorith_rex.rules import default_catalogue
 
 
-def test_optimizer_finds_cheaper_peeling_plan(cost_profile: CostProfile) -> None:
+def test_optimizer_finds_a_cheaper_compositional_vector_plan(cost_profile: CostProfile) -> None:
     original = expression_from_linear_form(LinearForm.from_pairs(((3, 5), (7, 6), (10, 5))))
     result = optimize(original, default_catalogue(), cost_profile)
 
     assert result.improved
     assert result.search_complete
     assert result.plan.steps
-    assert result.plan.steps[0].application.rule_id == "minimum_baseline_peeling"
-    assert render(result.plan.result) == "5 × (3 + 7 + 10) + 7"
+    assert [step.application.rule_id for step in result.plan.steps] == [
+        "equal_coefficient_coalescing",
+    ]
+    assert render(result.plan.result) == "5 × (3 + 10) + [7] · [6]"
+    assert result.plan.evaluation_plan.result == 107
     assert expression_value(result.plan.result) == expression_value(original)
     assert result.plan.total_cost < result.baseline_cost
 
@@ -73,18 +77,20 @@ def test_cost_profile_refuses_incomplete_rule_cost_table(tmp_path: Path) -> None
         profile.validate_catalogue(default_catalogue())
 
 
-def test_optimizer_composes_local_transposition_then_coalescing(
+def test_optimizer_keeps_vector_transposition_as_a_distinct_derivation_step(
     cost_profile: CostProfile,
 ) -> None:
     original = expression_from_linear_form(LinearForm.from_pairs(((3, 8), (11, 3))))
     result = optimize(original, default_catalogue(), cost_profile)
 
     assert result.improved
-    assert [step.application.rule_id for step in result.plan.steps] == [
-        "local_factor_transposition",
-        "equal_coefficient_coalescing",
-    ]
-    assert render(result.plan.result) == "(8 + 11) × 3"
+    assert result.plan.steps
+    first = result.plan.steps[0].application
+    assert first.rule_id == "local_factor_transposition"
+    from gorith_rex.rules.witnesses import FactorTranspositionWitness
+
+    assert isinstance(first.witness, FactorTranspositionWitness)
+    assert len(first.witness.axes) == 1
     assert expression_value(result.plan.result) == 57
 
 
@@ -133,7 +139,7 @@ def test_optimizer_rejects_an_input_over_the_ast_size_budget(
 def test_linear_form_boundary_accepts_an_independent_optimizer_strategy(
     cost_profile: CostProfile,
 ) -> None:
-    from gorith_rex import Optimizer, optimize_linear_form
+    from gorith_rex import EvaluationPlanner, Optimizer, optimize_linear_form
 
     calls: list[int] = []
 
@@ -142,9 +148,10 @@ def test_linear_form_boundary_accepts_an_independent_optimizer_strategy(
         catalogue: RewriteCatalogue,
         cost_model: CostModel,
         limits: SearchLimits = SearchLimits(),
+        evaluation_planner: EvaluationPlanner = EvaluationPlan.from_expression,
     ) -> OptimizationResult:
         calls.append(1)
-        return optimize(expression, catalogue, cost_model, limits)
+        return optimize(expression, catalogue, cost_model, limits, evaluation_planner)
 
     selected: Optimizer = alternate_strategy
     form = LinearForm.from_pairs(((3, 5), (7, 6), (10, 5)))
@@ -179,3 +186,32 @@ def test_optimizer_dominance_prunes_reversible_transposition_cycles(
     assert result.expanded_states == 2
     assert result.generated_applications == 2
     assert result.plan.steps == ()
+
+
+def test_evaluation_planner_is_an_independent_injected_collaborator(
+    cost_profile: CostProfile,
+) -> None:
+    from dataclasses import replace
+
+    from gorith_rex.domain import DotProduct, IntegerLiteral, Sum, Vector
+    from gorith_rex.evaluation import EvaluationPlan
+    from gorith_rex.rules import RewriteCatalogue
+
+    expression = Sum((
+        DotProduct(Vector.from_values((1, 2)), Vector.from_values((3, 3))),
+        DotProduct(Vector.from_values((4, 5)), Vector.from_values((2, 2))),
+    ))
+
+    def reverse_task_order(source: Expression) -> EvaluationPlan:
+        plan = EvaluationPlan.from_expression(source)
+        return replace(plan, order=tuple(reversed(plan.order)))
+
+    result = optimize(
+        expression,
+        RewriteCatalogue(()),
+        cost_profile,
+        evaluation_planner=reverse_task_order,
+    )
+    assert tuple(task.task_id for task in result.plan.evaluation_plan.tasks) == ("t1", "t2")
+    assert result.plan.evaluation_plan.order == ("t2", "t1")
+    assert result.plan.evaluation_plan.result == expression_value(expression)

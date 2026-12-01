@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..domain import Expression, IntegerLiteral, Product, Sum
+from ..domain import AxisId, DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, VectorSum
 from ..expression import make_product, make_sum
 from .api import RuleCandidate
+from .witnesses import EqualCoefficientCoalescingWitness
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,48 @@ class EqualCoefficientCoalescingRule:
         return "equal_coefficient_coalescing"
 
     def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+        if isinstance(expression, DotProduct):
+            groups: dict[int, list[AxisId]] = {}
+            for axis, _, coefficient in expression.axis_pairs:
+                groups.setdefault(coefficient, []).append(axis)
+            candidates: list[RuleCandidate] = []
+            for coefficient, axes_list in groups.items():
+                if len(axes_list) < 2:
+                    continue
+                grouped_axes = tuple(axes_list)
+                grouped_axis_set = set(grouped_axes)
+                remaining_axes = tuple(
+                    axis for axis in expression.left.axes if axis not in grouped_axis_set
+                )
+                grouped = Product(
+                    IntegerLiteral(coefficient),
+                    VectorSum(expression.left.select(grouped_axes)),
+                )
+                if remaining_axes:
+                    replacement = Sum((
+                        grouped,
+                        DotProduct(
+                            expression.left.select(remaining_axes),
+                            expression.right.select(remaining_axes),
+                        ),
+                    ))
+                else:
+                    replacement = grouped
+                source_offset = (
+                    expression.right.offset
+                    if isinstance(expression.right, ShiftedVector)
+                    else None
+                )
+                candidates.append(RuleCandidate(
+                    replacement,
+                    f"Collect coefficient {coefficient} across axes "
+                    f"{tuple(axis.value for axis in grouped_axes)}.",
+                    EqualCoefficientCoalescingWitness(
+                        coefficient, grouped_axes, remaining_axes, source_offset,
+                    ),
+                ))
+            return tuple(candidates)
+
         if not isinstance(expression, Sum):
             return ()
         if any(

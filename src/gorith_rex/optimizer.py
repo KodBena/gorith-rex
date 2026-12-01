@@ -9,6 +9,7 @@ from typing import Protocol
 
 from .costs import Cost, CostModel, ZERO_COST, expression_cost
 from .domain import Expression, LinearForm, expression_value
+from .evaluation import EvaluationPlan, EvaluationPlanner, default_evaluation_planner
 from .expression import expression_from_linear_form, node_count
 from .rules.api import RewriteApplication, RewriteCatalogue, applications_for
 
@@ -17,10 +18,10 @@ from .rules.api import RewriteApplication, RewriteCatalogue, applications_for
 class SearchLimits:
     """Explicit finite search horizon and hard state/candidate expansion bounds."""
 
-    max_expansions: int = 2_000
+    max_expansions: int = 10_000
     max_rewrites: int = 4
     max_expression_nodes: int = 200
-    max_applications: int = 10_000
+    max_applications: int = 50_000
 
     def __post_init__(self) -> None:
         budgets = (self.max_expansions, self.max_rewrites, self.max_applications)
@@ -50,6 +51,7 @@ class RewritePlan:
     steps: tuple[CostedRewrite, ...]
     result: Expression
     evaluation_cost: Cost
+    evaluation_plan: EvaluationPlan
     cost_model_identity: str
 
     def __post_init__(self) -> None:
@@ -57,6 +59,10 @@ class RewritePlan:
             raise TypeError("rewrite plan steps must be an immutable tuple of CostedRewrite values")
         if not isinstance(self.evaluation_cost, Cost):
             raise TypeError("rewrite plan evaluation cost must be a Cost")
+        if not isinstance(self.evaluation_plan, EvaluationPlan):
+            raise TypeError("rewrite plan requires a compositional EvaluationPlan")
+        if self.evaluation_plan.source != self.result:
+            raise ValueError("evaluation plan source must be the terminal rewrite expression")
         if not isinstance(self.cost_model_identity, str) or not self.cost_model_identity.strip():
             raise ValueError("rewrite plan must identify its cost model")
         current = self.initial
@@ -123,6 +129,7 @@ class Optimizer(Protocol):
         catalogue: RewriteCatalogue,
         cost_model: CostModel,
         limits: SearchLimits = SearchLimits(),
+        evaluation_planner: EvaluationPlanner = default_evaluation_planner,
     ) -> OptimizationResult:
         ...
 
@@ -139,6 +146,7 @@ def optimize(
     catalogue: RewriteCatalogue,
     cost_model: CostModel,
     limits: SearchLimits = SearchLimits(),
+    evaluation_planner: EvaluationPlanner = default_evaluation_planner,
 ) -> OptimizationResult:
     """Find the cheapest plan in the configured bounded rewrite graph.
 
@@ -162,6 +170,7 @@ def optimize(
         steps=(),
         result=expression,
         evaluation_cost=baseline_evaluation_cost,
+        evaluation_plan=evaluation_planner(expression),
         cost_model_identity=cost_model_identity,
     )
     best_plan = baseline_plan
@@ -201,6 +210,7 @@ def optimize(
                 steps=node.steps,
                 result=node.expression,
                 evaluation_cost=terminal_cost,
+                evaluation_plan=evaluation_planner(node.expression),
                 cost_model_identity=cost_model_identity,
             )
 
@@ -270,6 +280,9 @@ def optimize_linear_form(
     cost_model: CostModel,
     limits: SearchLimits = SearchLimits(),
     optimizer: Optimizer = optimize,
+    evaluation_planner: EvaluationPlanner = default_evaluation_planner,
 ) -> OptimizationResult:
-    """Translate the sparse input and delegate to an injected optimization strategy."""
-    return optimizer(expression_from_linear_form(form), catalogue, cost_model, limits)
+    """Translate the sparse input and inject independent search and evaluation planners."""
+    return optimizer(
+        expression_from_linear_form(form), catalogue, cost_model, limits, evaluation_planner,
+    )

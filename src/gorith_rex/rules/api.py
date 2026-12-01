@@ -5,9 +5,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Protocol
 
-from ..domain import (
-    Difference, ExactQuotient, Expression, IntegerLiteral, Power, Product, Sum,
-)
+from ..domain import EXPRESSION_TYPES, Expression
+from .witnesses import AlgebraicRewriteWitness, RuleWitness
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,12 +15,18 @@ class RuleCandidate:
 
     replacement: Expression
     explanation: str
+    witness: RuleWitness | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.replacement, (IntegerLiteral, Sum, Difference, Product, ExactQuotient, Power)):
+        if not isinstance(self.replacement, EXPRESSION_TYPES):
             raise TypeError("rewrite candidate replacement must be an Expression")
         if not isinstance(self.explanation, str) or not self.explanation.strip():
             raise ValueError("rewrite candidates require an explanation")
+        if self.witness is not None and (
+            not isinstance(getattr(self.witness, "rule_id", None), str)
+            or not self.witness.rule_id.strip()
+        ):
+            raise TypeError("rewrite candidate witness must expose a non-empty rule_id")
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +40,7 @@ class RewriteApplication:
     before_subexpression: Expression
     after_subexpression: Expression
     explanation: str
+    witness: RuleWitness
 
     def __post_init__(self) -> None:
         from ..domain import expression_value
@@ -42,6 +48,10 @@ class RewriteApplication:
 
         if not isinstance(self.rule_id, str) or not self.rule_id.strip():
             raise ValueError("rewrite application requires a stable rule id")
+        if not isinstance(getattr(self.witness, "rule_id", None), str):
+            raise TypeError("rewrite application requires typed rule evidence")
+        if self.witness.rule_id != self.rule_id:
+            raise ValueError("rewrite witness rule id does not match its application")
         if not isinstance(self.path, tuple) or any(type(index) is not int or index < 0 for index in self.path):
             raise ValueError("rewrite application path must contain non-negative integer indices")
         if at_path(self.before_expression, self.path) != self.before_subexpression:
@@ -112,4 +122,5 @@ def applications_for(
                     before_subexpression=subexpression,
                     after_subexpression=candidate.replacement,
                     explanation=candidate.explanation,
+                    witness=candidate.witness or AlgebraicRewriteWitness(rule.rule_id),
                 )
