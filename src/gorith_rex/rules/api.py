@@ -65,7 +65,12 @@ class RewriteApplication:
 
 
 class RewriteRule(Protocol):
-    """A rule owns one rewrite family and emits finite local candidates."""
+    """A pure rule that emits finite, stable local candidates.
+
+    For equal input expressions, the candidate tuple must be stable and
+    deterministically ordered, independent of prior optimizer history. Its
+    order is the final tie-break when equal-cost derivations reach one state.
+    """
 
     @property
     def rule_id(self) -> str:
