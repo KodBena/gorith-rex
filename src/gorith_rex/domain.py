@@ -240,8 +240,9 @@ class DotProduct:
     @property
     def axis_pairs(self) -> tuple[tuple[AxisId, int, int], ...]:
         """Paired factors in left-vector presentation order, retaining axis provenance."""
+        right_values = {component.axis: component.value for component in self.right.components}
         return tuple(
-            (component.axis, component.value, self.right.value_at(component.axis))
+            (component.axis, component.value, right_values[component.axis])
             for component in self.left.components
         )
 
