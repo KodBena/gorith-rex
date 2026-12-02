@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import heapq
 from dataclasses import dataclass
-from decimal import Decimal
 from enum import StrEnum
 from itertools import count
 from typing import Protocol
@@ -12,6 +11,7 @@ from .costs import Cost, CostLocality, CostModel, ZERO_COST, declared_cost_local
 from .domain import Expression, LinearForm, expression_value
 from .evaluation import EvaluationPlan, EvaluationPlanner, default_evaluation_planner
 from .expression import expression_from_linear_form, node_count
+from .locality import ReplacementCosts, exceeds_incumbent
 from .rules.api import RewriteApplication, RewriteCatalogue, applications_for
 
 
@@ -142,44 +142,19 @@ class _SearchNode:
     depth: int
 
 
-# A leaf is discarded only when its provable floor exceeds the incumbent by this
-# relative margin, which is vastly larger than the rounding of 28-digit Decimal
-# sums.  A discarded leaf is therefore strictly worse than the incumbent in exact
-# arithmetic and can neither win nor tie.
-_LEAF_PRUNE_MARGIN = Decimal("1e-12")
-
-
 class _LeafFloor:
-    """Provable lower bounds on the total of a state reached by one more rewrite.
-
-    Costs are local to the subtree a rewrite replaces.  Every primitive
-    operation is priced from that operation alone, and a value-preserving rewrite
-    leaves every operand and result outside the replaced subtree, and every path
-    to it, unchanged.  So the terminal cost after a rewrite at ``path`` equals
-    ``T(before) - T(subtree at path) + T(replacement at path)``, each subtree
-    costed at its own path.  Dropping the last (non-negative) term gives a floor
-    that needs no costing of the replacement.
+    """Provable bounds on the total of a leaf reached by one more rewrite.
 
     A leaf is a state at the rewrite-depth limit: it is never expanded, so its
-    total is exact and a leaf strictly worse than the incumbent cannot matter.
+    total is exact and a leaf strictly worse than the incumbent cannot matter.  The
+    bounds come from cost locality (see ``locality.py``): dropping the replacement's
+    own, non-negative cost gives a floor that needs no costing of the replacement.
     """
 
-    __slots__ = ("_parent_terminal", "_cost_model", "_outside_by_path")
+    __slots__ = ("_costs",)
 
     def __init__(self, parent_terminal: Cost, cost_model: CostModel) -> None:
-        self._parent_terminal = parent_terminal.amount
-        self._cost_model = cost_model
-        self._outside_by_path: dict[tuple[int, ...], Decimal] = {}
-
-    def _outside(self, application: RewriteApplication) -> Decimal:
-        outside = self._outside_by_path.get(application.path)
-        if outside is None:
-            replaced = expression_cost(
-                application.before_subexpression, self._cost_model, application.path,
-            )
-            outside = self._parent_terminal - replaced.amount
-            self._outside_by_path[application.path] = outside
-        return outside
+        self._costs = ReplacementCosts(parent_terminal.amount, cost_model)
 
     def cannot_win(
         self,
@@ -188,14 +163,38 @@ class _LeafFloor:
         incumbent: Cost,
     ) -> bool:
         """True when the leaf this application reaches is strictly worse than the incumbent."""
-        bar = incumbent.amount + max(incumbent.amount, Decimal(1)) * _LEAF_PRUNE_MARGIN
-        floor = rewrite_cost.amount + self._outside(application)
-        if floor > bar:
+        if exceeds_incumbent(rewrite_cost.amount + self._costs.outside(application), incumbent):
             return True
-        floor += expression_cost(
-            application.after_subexpression, self._cost_model, application.path,
-        ).amount
-        return floor > bar
+        return exceeds_incumbent(rewrite_cost.amount + self._costs.after(application), incumbent)
+
+
+def check_search_inputs(
+    expression: Expression,
+    catalogue: RewriteCatalogue,
+    cost_model: CostModel,
+    limits: SearchLimits,
+) -> CostLocality | None:
+    """Refuse inputs no strategy can search soundly; return the model's declared locality.
+
+    Every ``Optimizer`` strategy calls this first, so all strategies reject the same
+    inputs in the same way.
+    """
+    if node_count(expression) > limits.max_expression_nodes:
+        raise ValueError("input expression exceeds the configured maximum expression size")
+    cost_model_identity = cost_model.identity
+    if not isinstance(cost_model_identity, str) or not cost_model_identity.strip():
+        raise ValueError("cost model identity must be a non-empty string")
+    validate_catalogue = getattr(cost_model, "validate_catalogue", None)
+    if callable(validate_catalogue):
+        validate_catalogue(catalogue)
+    locality = declared_cost_locality(cost_model)
+    if locality is CostLocality.NON_LOCAL:
+        raise ValueError(
+            "this optimizer prices operations and applications one at a time and supports cost "
+            "models that are local or declare nothing; a non-local model needs the extended "
+            "search state or plan-level pricing described in docs/architecture.md",
+        )
+    return locality
 
 
 def optimize(
@@ -218,21 +217,8 @@ def optimize(
     otherwise no leaf is dropped.  ``expanded_states`` counts only states actually
     dequeued and evaluated.
     """
-    if node_count(expression) > limits.max_expression_nodes:
-        raise ValueError("input expression exceeds the configured maximum expression size")
+    locality = check_search_inputs(expression, catalogue, cost_model, limits)
     cost_model_identity = cost_model.identity
-    if not isinstance(cost_model_identity, str) or not cost_model_identity.strip():
-        raise ValueError("cost model identity must be a non-empty string")
-    validate_catalogue = getattr(cost_model, "validate_catalogue", None)
-    if callable(validate_catalogue):
-        validate_catalogue(catalogue)
-    locality = declared_cost_locality(cost_model)
-    if locality is CostLocality.NON_LOCAL:
-        raise ValueError(
-            "this optimizer prices operations and applications one at a time and supports cost "
-            "models that are local or declare nothing; a non-local model needs the extended "
-            "search state or plan-level pricing described in docs/architecture.md",
-        )
     # Leaf pruning is sound only when the model declares locality (see _LeafFloor).
     prune_leaves = locality is CostLocality.LOCAL
 
