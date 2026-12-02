@@ -1,21 +1,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from gorith_rex.costs import (
-    Cost, CostModel, CostProfile, PrimitiveOperation, load_cost_profile,
+    Cost, CostModel, CostProfile, PrimitiveKind, PrimitiveOperation, expression_cost, load_cost_profile,
 )
 from gorith_rex.domain import (
     Expression, IntegerLiteral, LinearForm, Product, expression_value,
 )
 from gorith_rex.evaluation import EvaluationPlan
 from gorith_rex.expression import expression_from_linear_form, render
-from gorith_rex.optimizer import OptimizationResult, SearchLimits, optimize
+from gorith_rex.optimizer import OptimizationResult, SearchLimits, SearchStopReason, _LeafFloor, optimize
 from gorith_rex.rules import RewriteCatalogue, default_catalogue
-from gorith_rex.rules.api import RewriteApplication, RuleCandidate
+from gorith_rex.rules.api import RewriteApplication, RuleCandidate, applications_for
 
 
 def test_optimizer_finds_a_cheaper_compositional_vector_plan(cost_profile: CostProfile) -> None:
@@ -301,3 +302,125 @@ def test_optimizer_prices_witness_distinct_applications_before_state_merge() -> 
     tied_witness = tied_result.plan.steps[0].application.witness
     assert isinstance(tied_witness, AlternativeWitness)
     assert tied_witness.alternative == 1
+
+
+class _OperandAwareModel:
+    """A non-flat cost model: operand sizes, axis ids and expression paths all change prices."""
+
+    identity = "operand-aware"
+
+    def rewrite_cost(self, application: RewriteApplication) -> Cost:
+        return Cost(Decimal(1) + Decimal(len(application.path)) / 4 + Decimal(len(application.rule_id)) / 64)
+
+    def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
+        digits = sum(len(str(abs(value))) for value in operation.operands)
+        axis = 0 if operation.site.axis_id is None else operation.site.axis_id.value
+        factor = {
+            PrimitiveKind.ADDITION: 1,
+            PrimitiveKind.SUBTRACTION: 1,
+            PrimitiveKind.MULTIPLICATION: 3,
+            PrimitiveKind.EXACT_DIVISION: 4,
+            PrimitiveKind.POWER: 5,
+        }[operation.kind]
+        return Cost(
+            Decimal(factor) * Decimal(digits) / 8
+            + Decimal(len(operation.site.expression_path)) / 16
+            + Decimal(axis) / 32
+        )
+
+
+def _constant_profile(identity: str, rewrite: str, primitive: str, template: CostProfile) -> CostProfile:
+    return CostProfile(
+        identity,
+        tuple((rule_id, Cost(Decimal(rewrite))) for rule_id, _ in template.rewrite_costs),
+        tuple((kind, Cost(Decimal(primitive))) for kind in PrimitiveKind),
+    )
+
+
+def _states_within(pairs: tuple[tuple[int, int], ...], depth: int) -> list[Expression]:
+    catalogue = default_catalogue()
+    start = expression_from_linear_form(LinearForm.from_pairs(pairs))
+    seen = {start}
+    frontier = [start]
+    for _ in range(depth):
+        frontier = [
+            application.after_expression
+            for state in frontier
+            for application in applications_for(state, catalogue)
+            if application.after_expression not in seen and not seen.add(application.after_expression)
+        ]
+    return list(seen)
+
+
+def test_rewrite_cost_is_local_to_the_replaced_subtree_under_flat_and_operand_aware_models(
+    cost_profile: CostProfile,
+) -> None:
+    catalogue = default_catalogue()
+    checked = 0
+    for model in (cost_profile, _OperandAwareModel()):
+        for state in _states_within(((2, 5), (3, 2), (7, 4)), depth=2):
+            whole = expression_cost(state, model).amount
+            for application in applications_for(state, catalogue):
+                path = application.path
+                outside = whole - expression_cost(application.before_subexpression, model, path).amount
+                after_whole = expression_cost(application.after_expression, model).amount
+                after_part = expression_cost(application.after_subexpression, model, path).amount
+                assert after_whole == outside + after_part
+                checked += 1
+    assert checked > 1_000
+
+
+def test_leaf_floor_never_prunes_a_tie_or_a_near_tie_and_prunes_a_strictly_worse_leaf(
+    cost_profile: CostProfile,
+) -> None:
+    catalogue = default_catalogue()
+    start = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2), (7, 4))))
+    for model in (cost_profile, _OperandAwareModel()):
+        for state in _states_within(((2, 5), (3, 2), (7, 4)), depth=1):
+            floor = _LeafFloor(expression_cost(state, model), model)
+            for application in applications_for(state, catalogue):
+                rewrite = model.rewrite_cost(application)
+                exact = rewrite + expression_cost(application.after_expression, model)
+                assert not floor.cannot_win(application, rewrite, exact)
+                assert not floor.cannot_win(application, rewrite, Cost(exact.amount + Decimal("0.01")))
+                if exact.amount > Decimal("0.01"):
+                    assert floor.cannot_win(application, rewrite, Cost(exact.amount - Decimal("0.01")))
+    assert start is not None
+
+
+@pytest.mark.parametrize(
+    ("pairs", "max_rewrites", "model_count"),
+    [
+        (((3, 3), (5, 2), (6, 1)), 3, 5),  # the default plan uses the whole horizon: the optimum is a leaf
+        (((2, 5), (3, 2), (7, 4)), 3, 5),
+        (((1, 3), (2, 2), (5, 4), (9, 1)), 3, 5),
+        (((2, 5), (3, 2), (7, 4)), 4, 2),  # the default horizon, for the two most distinct models
+    ],
+)
+def test_leaf_pruning_changes_neither_the_plan_nor_the_applications_generated(
+    cost_profile: CostProfile,
+    monkeypatch: pytest.MonkeyPatch,
+    pairs: tuple[tuple[int, int], ...],
+    max_rewrites: int,
+    model_count: int,
+) -> None:
+    models: list[CostModel] = [
+        cost_profile,
+        _OperandAwareModel(),
+        _constant_profile("tie-one", "1", "1", cost_profile),
+        _constant_profile("tie-quarter", "0.25", "0.25", cost_profile),
+        _constant_profile("free-rewrites", "0", "1", cost_profile),
+    ]
+    expression = expression_from_linear_form(LinearForm.from_pairs(pairs))
+    limits = SearchLimits(max_expansions=100_000, max_rewrites=max_rewrites, max_applications=500_000)
+    for model in models[:model_count]:
+        pruned = optimize(expression, default_catalogue(), model, limits)
+        with monkeypatch.context() as unpruned_search:
+            unpruned_search.setattr(_LeafFloor, "cannot_win", lambda *_args, **_kwargs: False)
+            reference = optimize(expression, default_catalogue(), model, limits)
+        if model is cost_profile and pairs == ((3, 3), (5, 2), (6, 1)):
+            assert len(pruned.plan.steps) == max_rewrites, "this case must keep a leaf as the optimum"
+        assert pruned.plan == reference.plan, model.identity
+        assert pruned.stop_reason is reference.stop_reason is SearchStopReason.COMPLETE
+        assert pruned.generated_applications == reference.generated_applications
+        assert pruned.expanded_states <= reference.expanded_states

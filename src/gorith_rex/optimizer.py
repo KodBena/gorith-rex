@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import heapq
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 from itertools import count
 from typing import Protocol
@@ -141,6 +142,62 @@ class _SearchNode:
     depth: int
 
 
+# A leaf is discarded only when its provable floor exceeds the incumbent by this
+# relative margin, which is vastly larger than the rounding of 28-digit Decimal
+# sums.  A discarded leaf is therefore strictly worse than the incumbent in exact
+# arithmetic and can neither win nor tie.
+_LEAF_PRUNE_MARGIN = Decimal("1e-12")
+
+
+class _LeafFloor:
+    """Provable lower bounds on the total of a state reached by one more rewrite.
+
+    Costs are local to the subtree a rewrite replaces.  Every primitive
+    operation is priced from that operation alone, and a value-preserving rewrite
+    leaves every operand and result outside the replaced subtree, and every path
+    to it, unchanged.  So the terminal cost after a rewrite at ``path`` equals
+    ``T(before) - T(subtree at path) + T(replacement at path)``, each subtree
+    costed at its own path.  Dropping the last (non-negative) term gives a floor
+    that needs no costing of the replacement.
+
+    A leaf is a state at the rewrite-depth limit: it is never expanded, so its
+    total is exact and a leaf strictly worse than the incumbent cannot matter.
+    """
+
+    __slots__ = ("_parent_terminal", "_cost_model", "_outside_by_path")
+
+    def __init__(self, parent_terminal: Cost, cost_model: CostModel) -> None:
+        self._parent_terminal = parent_terminal.amount
+        self._cost_model = cost_model
+        self._outside_by_path: dict[tuple[int, ...], Decimal] = {}
+
+    def _outside(self, application: RewriteApplication) -> Decimal:
+        outside = self._outside_by_path.get(application.path)
+        if outside is None:
+            replaced = expression_cost(
+                application.before_subexpression, self._cost_model, application.path,
+            )
+            outside = self._parent_terminal - replaced.amount
+            self._outside_by_path[application.path] = outside
+        return outside
+
+    def cannot_win(
+        self,
+        application: RewriteApplication,
+        rewrite_cost: Cost,
+        incumbent: Cost,
+    ) -> bool:
+        """True when the leaf this application reaches is strictly worse than the incumbent."""
+        bar = incumbent.amount + max(incumbent.amount, Decimal(1)) * _LEAF_PRUNE_MARGIN
+        floor = rewrite_cost.amount + self._outside(application)
+        if floor > bar:
+            return True
+        floor += expression_cost(
+            application.after_subexpression, self._cost_model, application.path,
+        ).amount
+        return floor > bar
+
+
 def optimize(
     expression: Expression,
     catalogue: RewriteCatalogue,
@@ -154,6 +211,11 @@ def optimize(
     rewrite and terminal-operation costs are non-negative, a node whose rewrite
     cost already reaches the incumbent total cannot lead to a strictly cheaper
     plan. A state cap returns the best plan found but marks the result incomplete.
+
+    A state at the rewrite-depth limit is never expanded, so its total is known
+    when it is generated.  One that is provably strictly worse than the incumbent
+    is not queued (see ``_LeafFloor``); ``expanded_states`` counts only states
+    actually dequeued and evaluated.
     """
     if node_count(expression) > limits.max_expression_nodes:
         raise ValueError("input expression exceeds the configured maximum expression size")
@@ -217,6 +279,7 @@ def optimize(
         if node.depth >= limits.max_rewrites:
             continue
 
+        leaf_floor = _LeafFloor(terminal_cost, cost_model)
         application_iterator = iter(applications_for(node.expression, catalogue))
         while True:
             # Check before requesting the next lazy application: no application
@@ -236,6 +299,10 @@ def optimize(
             if next_rewrite_cost >= best_total:
                 continue
             next_depth = node.depth + 1
+            if next_depth >= limits.max_rewrites and leaf_floor.cannot_win(
+                application, next_rewrite_cost, best_total,
+            ):
+                continue
             next_expression = application.after_expression
             labels = frontier_by_expression.setdefault(next_expression, [])
             if any(

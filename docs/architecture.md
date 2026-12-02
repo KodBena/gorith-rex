@@ -239,6 +239,37 @@ The callable `Optimizer` protocol is the search-strategy seam. The
 changing the arithmetic syntax, rule contracts, or evaluation-plan
 representation.
 
+### Leaf pruning and cost locality
+
+A state at the rewrite-depth limit is never expanded, so its total (accumulated
+rewrite cost plus terminal primitive-operation cost) is known when it is
+generated. The optimizer does not queue such a leaf when it is provably
+strictly worse than the incumbent; it could neither win nor tie, so the
+returned plan, the first-discovered tie rule, and `generated_applications` are
+unchanged. `expanded_states` counts states actually dequeued and evaluated, so
+it is lower than before; a search that used to stop at a limit may now run
+further and finish.
+
+The proof relies on **cost locality**, a property of any `CostModel`: a primitive
+operation is priced from that `PrimitiveOperation` alone (kind, operands, result,
+and site). A value-preserving rewrite leaves every operation outside the
+replaced subtree unchanged, including its operands and its path, so
+
+    T(after) = T(before) - T(replaced subtree) + T(replacement),
+
+each subtree costed at its own path. Dropping the non-negative last term gives
+a floor that needs no costing of the replacement. The optimizer discards a leaf
+only when its floor, or its exact total, exceeds the incumbent by a relative
+margin of 10^-12, far above the rounding of 28-digit `Decimal` sums, so a
+discarded leaf is strictly worse in exact arithmetic.
+
+A cost model that prices an operation from anything else (hidden state,
+the whole expression, or search history) violates the `CostModel` contract and
+would make this pruning unsound. The test suite checks locality for a flat
+profile and for a model whose prices depend on operand size, axis, and path, and
+checks that pruned and unpruned searches return identical plans across
+tie-heavy, zero-cost, and operand-aware models.
+
 ## Presentation
 
 The original `DotProduct` problem is rendered as two aligned square-bracket
