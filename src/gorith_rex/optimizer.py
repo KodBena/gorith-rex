@@ -227,11 +227,11 @@ def optimize(
     if callable(validate_catalogue):
         validate_catalogue(catalogue)
     locality = declared_cost_locality(cost_model)
-    if locality is CostLocality.HISTORY_SENSITIVE:
+    if locality is CostLocality.NON_LOCAL:
         raise ValueError(
-            "this optimizer searches over expression states only and supports cost models "
-            "that are local or declare nothing; a history-sensitive model needs the extended "
-            "search state described in docs/architecture.md",
+            "this optimizer prices operations and applications one at a time and supports cost "
+            "models that are local or declare nothing; a non-local model needs the extended "
+            "search state or plan-level pricing described in docs/architecture.md",
         )
     # Leaf pruning is sound only when the model declares locality (see _LeafFloor).
     prune_leaves = locality is CostLocality.LOCAL

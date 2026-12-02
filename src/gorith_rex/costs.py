@@ -48,14 +48,15 @@ class CostLocality(StrEnum):
     is then additive over operations, so a value-preserving rewrite changes the total
     only inside the subtree it replaces.
 
-    ``HISTORY_SENSITIVE``: prices depend on the derivation so far or on plan-wide
-    context, for example working-memory occupancy or cumulative axis bookkeeping.
-    Such a model needs the extended search state described in ``docs/architecture.md``
-    and is refused by the current optimizer.
+    ``NON_LOCAL``: prices depend on context beyond one operation or one application.
+    That is either the derivation so far (cumulative axis bookkeeping) or the whole
+    expression and its evaluation plan (live intermediate results, task scheduling).
+    These need different extensions, both described in ``docs/architecture.md``, and
+    the current optimizer refuses such a model.
     """
 
     LOCAL = "local"
-    HISTORY_SENSITIVE = "history_sensitive"
+    NON_LOCAL = "non_local"
 
 
 @dataclass(frozen=True, slots=True, order=True)

@@ -467,13 +467,13 @@ def test_a_model_without_a_locality_declaration_gets_the_same_plan_but_no_leaf_p
     assert undeclared.expanded_states == reference.expanded_states
 
 
-def test_a_history_sensitive_model_is_refused_rather_than_searched_with_an_expression_only_key() -> None:
-    class HistoryModel(_OperandAwareModel):
-        cost_locality = CostLocality.HISTORY_SENSITIVE
+def test_a_non_local_model_is_refused_rather_than_searched_with_an_expression_only_key() -> None:
+    class NonLocalModel(_OperandAwareModel):
+        cost_locality = CostLocality.NON_LOCAL
 
     expression = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2))))
-    with pytest.raises(ValueError, match="extended search state"):
-        optimize(expression, default_catalogue(), HistoryModel())
+    with pytest.raises(ValueError, match="non-local model"):
+        optimize(expression, default_catalogue(), NonLocalModel())
 
 
 def test_a_malformed_locality_declaration_is_rejected() -> None:
