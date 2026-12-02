@@ -7,11 +7,13 @@ from pathlib import Path
 import pytest
 
 from gorith_rex.costs import (
-    Cost, CostModel, CostProfile, PrimitiveKind, PrimitiveOperation, expression_cost, load_cost_profile,
+    Cost, CostLocality, CostModel, CostProfile, PrimitiveOperation, expression_cost,
+    load_cost_profile,
 )
 from gorith_rex.domain import (
     Expression, IntegerLiteral, LinearForm, Product, expression_value,
 )
+from cost_models import OperandAwareModel, UndeclaredModel, constant_profile
 from gorith_rex.evaluation import EvaluationPlan
 from gorith_rex.expression import expression_from_linear_form, render
 from gorith_rex.optimizer import OptimizationResult, SearchLimits, SearchStopReason, _LeafFloor, optimize
@@ -304,39 +306,6 @@ def test_optimizer_prices_witness_distinct_applications_before_state_merge() -> 
     assert tied_witness.alternative == 1
 
 
-class _OperandAwareModel:
-    """A non-flat cost model: operand sizes, axis ids and expression paths all change prices."""
-
-    identity = "operand-aware"
-
-    def rewrite_cost(self, application: RewriteApplication) -> Cost:
-        return Cost(Decimal(1) + Decimal(len(application.path)) / 4 + Decimal(len(application.rule_id)) / 64)
-
-    def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
-        digits = sum(len(str(abs(value))) for value in operation.operands)
-        axis = 0 if operation.site.axis_id is None else operation.site.axis_id.value
-        factor = {
-            PrimitiveKind.ADDITION: 1,
-            PrimitiveKind.SUBTRACTION: 1,
-            PrimitiveKind.MULTIPLICATION: 3,
-            PrimitiveKind.EXACT_DIVISION: 4,
-            PrimitiveKind.POWER: 5,
-        }[operation.kind]
-        return Cost(
-            Decimal(factor) * Decimal(digits) / 8
-            + Decimal(len(operation.site.expression_path)) / 16
-            + Decimal(axis) / 32
-        )
-
-
-def _constant_profile(identity: str, rewrite: str, primitive: str, template: CostProfile) -> CostProfile:
-    return CostProfile(
-        identity,
-        tuple((rule_id, Cost(Decimal(rewrite))) for rule_id, _ in template.rewrite_costs),
-        tuple((kind, Cost(Decimal(primitive))) for kind in PrimitiveKind),
-    )
-
-
 def _states_within(pairs: tuple[tuple[int, int], ...], depth: int) -> list[Expression]:
     catalogue = default_catalogue()
     start = expression_from_linear_form(LinearForm.from_pairs(pairs))
@@ -357,7 +326,7 @@ def test_rewrite_cost_is_local_to_the_replaced_subtree_under_flat_and_operand_aw
 ) -> None:
     catalogue = default_catalogue()
     checked = 0
-    for model in (cost_profile, _OperandAwareModel()):
+    for model in (cost_profile, OperandAwareModel()):
         for state in _states_within(((2, 5), (3, 2), (7, 4)), depth=2):
             whole = expression_cost(state, model).amount
             for application in applications_for(state, catalogue):
@@ -375,7 +344,7 @@ def test_leaf_floor_never_prunes_a_tie_or_a_near_tie_and_prunes_a_strictly_worse
 ) -> None:
     catalogue = default_catalogue()
     start = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2), (7, 4))))
-    for model in (cost_profile, _OperandAwareModel()):
+    for model in (cost_profile, OperandAwareModel()):
         for state in _states_within(((2, 5), (3, 2), (7, 4)), depth=1):
             floor = _LeafFloor(expression_cost(state, model), model)
             for application in applications_for(state, catalogue):
@@ -406,10 +375,10 @@ def test_leaf_pruning_changes_neither_the_plan_nor_the_applications_generated(
 ) -> None:
     models: list[CostModel] = [
         cost_profile,
-        _OperandAwareModel(),
-        _constant_profile("tie-one", "1", "1", cost_profile),
-        _constant_profile("tie-quarter", "0.25", "0.25", cost_profile),
-        _constant_profile("free-rewrites", "0", "1", cost_profile),
+        OperandAwareModel(),
+        constant_profile("tie-one", "1", "1", cost_profile),
+        constant_profile("tie-quarter", "0.25", "0.25", cost_profile),
+        constant_profile("free-rewrites", "0", "1", cost_profile),
     ]
     expression = expression_from_linear_form(LinearForm.from_pairs(pairs))
     limits = SearchLimits(max_expansions=100_000, max_rewrites=max_rewrites, max_applications=500_000)
@@ -424,3 +393,45 @@ def test_leaf_pruning_changes_neither_the_plan_nor_the_applications_generated(
         assert pruned.stop_reason is reference.stop_reason is SearchStopReason.COMPLETE
         assert pruned.generated_applications == reference.generated_applications
         assert pruned.expanded_states <= reference.expanded_states
+        if model is cost_profile:
+            assert pruned.expanded_states < reference.expanded_states, "pruning must actually engage"
+
+
+def test_a_flat_cost_profile_declares_that_it_is_local(cost_profile: CostProfile) -> None:
+    assert cost_profile.cost_locality is CostLocality.LOCAL
+
+
+def test_a_model_without_a_locality_declaration_gets_the_same_plan_but_no_leaf_pruning(
+    cost_profile: CostProfile,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expression = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2), (7, 4))))
+    limits = SearchLimits(max_rewrites=3)
+    declared = optimize(expression, default_catalogue(), cost_profile, limits)
+    undeclared = optimize(expression, default_catalogue(), UndeclaredModel(cost_profile), limits)
+    with monkeypatch.context() as unpruned_search:
+        unpruned_search.setattr(_LeafFloor, "cannot_win", lambda *_args, **_kwargs: False)
+        reference = optimize(expression, default_catalogue(), cost_profile, limits)
+    assert undeclared.plan.steps == declared.plan.steps
+    assert undeclared.plan.result == declared.plan.result
+    assert undeclared.plan.total_cost == declared.plan.total_cost
+    assert declared.expanded_states < undeclared.expanded_states
+    assert undeclared.expanded_states == reference.expanded_states
+
+
+def test_a_non_local_model_is_refused_rather_than_searched_with_an_expression_only_key() -> None:
+    class NonLocalModel(OperandAwareModel):
+        cost_locality = CostLocality.NON_LOCAL
+
+    expression = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2))))
+    with pytest.raises(ValueError, match="non-local model"):
+        optimize(expression, default_catalogue(), NonLocalModel())
+
+
+def test_a_malformed_locality_declaration_is_rejected() -> None:
+    class MalformedModel(OperandAwareModel):
+        cost_locality = "local"  # type: ignore[assignment]
+
+    expression = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2))))
+    with pytest.raises(TypeError, match="CostLocality"):
+        optimize(expression, default_catalogue(), MalformedModel())

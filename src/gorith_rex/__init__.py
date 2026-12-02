@@ -1,6 +1,8 @@
 """Composable exact-integer arithmetic rewriting for human calculation."""
+from .best_first import optimize_best_first
 from .costs import (
     Cost,
+    CostLocality,
     CostModel,
     CostProfile,
     OperationSite,
@@ -103,6 +105,7 @@ __all__ = [
     "ConstantCoefficientBlockSplitRule",
     "ConstantCoefficientBlockSplitWitness",
     "Cost",
+    "CostLocality",
     "CostModel",
     "CostProfile",
     "Difference",
@@ -173,6 +176,7 @@ __all__ = [
     "load_cost_profile",
     "load_default_cost_profile",
     "optimize",
+    "optimize_best_first",
     "optimize_linear_form",
     "render",
     "render_evaluation_plan",
