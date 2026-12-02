@@ -1,6 +1,7 @@
 """Composable exact-integer arithmetic rewriting for human calculation."""
 from .costs import (
     Cost,
+    CostLocality,
     CostModel,
     CostProfile,
     OperationSite,
@@ -103,6 +104,7 @@ __all__ = [
     "ConstantCoefficientBlockSplitRule",
     "ConstantCoefficientBlockSplitWitness",
     "Cost",
+    "CostLocality",
     "CostModel",
     "CostProfile",
     "Difference",

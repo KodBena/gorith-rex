@@ -40,6 +40,24 @@ class PrimitiveKind(StrEnum):
     POWER = "power"
 
 
+class CostLocality(StrEnum):
+    """What a cost model's prices may depend on, which fixes which search shortcuts are sound.
+
+    ``LOCAL``: each primitive operation is priced from its own ``PrimitiveOperation``
+    alone, and each rewrite from its own ``RewriteApplication`` alone.  Terminal cost
+    is then additive over operations, so a value-preserving rewrite changes the total
+    only inside the subtree it replaces.
+
+    ``HISTORY_SENSITIVE``: prices depend on the derivation so far or on plan-wide
+    context, for example working-memory occupancy or cumulative axis bookkeeping.
+    Such a model needs the extended search state described in ``docs/architecture.md``
+    and is refused by the current optimizer.
+    """
+
+    LOCAL = "local"
+    HISTORY_SENSITIVE = "history_sensitive"
+
+
 @dataclass(frozen=True, slots=True, order=True)
 class Cost:
     """A finite, non-negative quantity in the profile's declared cost unit."""
@@ -135,6 +153,10 @@ class CostModel(Protocol):
     One optimization call assumes identical inputs receive identical costs.
     Empirical implementations therefore provide an immutable calibration
     snapshot, rather than a live model that can change while search is running.
+
+    A model may also declare ``cost_locality`` (a ``CostLocality``).  Without a
+    declaration the optimizer assumes only the contract above and does not apply
+    shortcuts whose soundness depends on locality.
     """
 
     @property
@@ -181,6 +203,11 @@ class CostProfile:
         extra = set(primitive_kinds) - set(PrimitiveKind)
         if missing or extra:
             raise ValueError(f"primitive cost profile mismatch; missing={missing}, extra={extra}")
+
+    @property
+    def cost_locality(self) -> CostLocality:
+        """A flat per-kind table prices every operation and rewrite from its own facts alone."""
+        return CostLocality.LOCAL
 
     def validate_catalogue(self, catalogue: RewriteCatalogue) -> None:
         configured = {rule_id for rule_id, _ in self.rewrite_costs}
@@ -246,6 +273,14 @@ def _parse_toml_cost(value: object) -> Cost:
     if type(value) is float:
         return Cost.parse(value)
     raise TypeError("TOML cost entries must be numeric values, not booleans or strings")
+
+
+def declared_cost_locality(model: CostModel) -> CostLocality | None:
+    """The model's declared ``CostLocality``, or ``None`` if it declares nothing."""
+    declared = getattr(model, "cost_locality", None)
+    if declared is None or isinstance(declared, CostLocality):
+        return declared
+    raise TypeError("a cost model's cost_locality must be a CostLocality or absent")
 
 
 def expression_cost(

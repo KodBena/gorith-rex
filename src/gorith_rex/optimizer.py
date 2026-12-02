@@ -8,7 +8,7 @@ from enum import StrEnum
 from itertools import count
 from typing import Protocol
 
-from .costs import Cost, CostModel, ZERO_COST, expression_cost
+from .costs import Cost, CostLocality, CostModel, ZERO_COST, declared_cost_locality, expression_cost
 from .domain import Expression, LinearForm, expression_value
 from .evaluation import EvaluationPlan, EvaluationPlanner, default_evaluation_planner
 from .expression import expression_from_linear_form, node_count
@@ -214,8 +214,9 @@ def optimize(
 
     A state at the rewrite-depth limit is never expanded, so its total is known
     when it is generated.  One that is provably strictly worse than the incumbent
-    is not queued (see ``_LeafFloor``); ``expanded_states`` counts only states
-    actually dequeued and evaluated.
+    is not queued (see ``_LeafFloor``) when the cost model declares ``CostLocality.LOCAL``;
+    otherwise no leaf is dropped.  ``expanded_states`` counts only states actually
+    dequeued and evaluated.
     """
     if node_count(expression) > limits.max_expression_nodes:
         raise ValueError("input expression exceeds the configured maximum expression size")
@@ -225,6 +226,15 @@ def optimize(
     validate_catalogue = getattr(cost_model, "validate_catalogue", None)
     if callable(validate_catalogue):
         validate_catalogue(catalogue)
+    locality = declared_cost_locality(cost_model)
+    if locality is CostLocality.HISTORY_SENSITIVE:
+        raise ValueError(
+            "this optimizer searches over expression states only and supports cost models "
+            "that are local or declare nothing; a history-sensitive model needs the extended "
+            "search state described in docs/architecture.md",
+        )
+    # Leaf pruning is sound only when the model declares locality (see _LeafFloor).
+    prune_leaves = locality is CostLocality.LOCAL
 
     baseline_evaluation_cost = expression_cost(expression, cost_model)
     baseline_plan = RewritePlan(
@@ -279,7 +289,7 @@ def optimize(
         if node.depth >= limits.max_rewrites:
             continue
 
-        leaf_floor = _LeafFloor(terminal_cost, cost_model)
+        leaf_floor = _LeafFloor(terminal_cost, cost_model) if prune_leaves else None
         application_iterator = iter(applications_for(node.expression, catalogue))
         while True:
             # Check before requesting the next lazy application: no application
@@ -299,8 +309,10 @@ def optimize(
             if next_rewrite_cost >= best_total:
                 continue
             next_depth = node.depth + 1
-            if next_depth >= limits.max_rewrites and leaf_floor.cannot_win(
-                application, next_rewrite_cost, best_total,
+            if (
+                leaf_floor is not None
+                and next_depth >= limits.max_rewrites
+                and leaf_floor.cannot_win(application, next_rewrite_cost, best_total)
             ):
                 continue
             next_expression = application.after_expression

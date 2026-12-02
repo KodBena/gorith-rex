@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from gorith_rex.costs import (
-    Cost, CostModel, CostProfile, PrimitiveKind, PrimitiveOperation, expression_cost, load_cost_profile,
+    Cost, CostLocality, CostModel, CostProfile, PrimitiveKind, PrimitiveOperation, expression_cost,
+    load_cost_profile,
 )
 from gorith_rex.domain import (
     Expression, IntegerLiteral, LinearForm, Product, expression_value,
@@ -308,6 +309,7 @@ class _OperandAwareModel:
     """A non-flat cost model: operand sizes, axis ids and expression paths all change prices."""
 
     identity = "operand-aware"
+    cost_locality = CostLocality.LOCAL
 
     def rewrite_cost(self, application: RewriteApplication) -> Cost:
         return Cost(Decimal(1) + Decimal(len(application.path)) / 4 + Decimal(len(application.rule_id)) / 64)
@@ -424,3 +426,60 @@ def test_leaf_pruning_changes_neither_the_plan_nor_the_applications_generated(
         assert pruned.stop_reason is reference.stop_reason is SearchStopReason.COMPLETE
         assert pruned.generated_applications == reference.generated_applications
         assert pruned.expanded_states <= reference.expanded_states
+        if model is cost_profile:
+            assert pruned.expanded_states < reference.expanded_states, "pruning must actually engage"
+
+
+class _UndeclaredModel:
+    """Another model's prices, with no locality declaration at all."""
+
+    identity = "undeclared"
+
+    def __init__(self, prices: CostModel) -> None:
+        self._prices = prices
+
+    def rewrite_cost(self, application: RewriteApplication) -> Cost:
+        return self._prices.rewrite_cost(application)
+
+    def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
+        return self._prices.primitive_cost(operation)
+
+
+def test_a_flat_cost_profile_declares_that_it_is_local(cost_profile: CostProfile) -> None:
+    assert cost_profile.cost_locality is CostLocality.LOCAL
+
+
+def test_a_model_without_a_locality_declaration_gets_the_same_plan_but_no_leaf_pruning(
+    cost_profile: CostProfile,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expression = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2), (7, 4))))
+    limits = SearchLimits(max_rewrites=3)
+    declared = optimize(expression, default_catalogue(), cost_profile, limits)
+    undeclared = optimize(expression, default_catalogue(), _UndeclaredModel(cost_profile), limits)
+    with monkeypatch.context() as unpruned_search:
+        unpruned_search.setattr(_LeafFloor, "cannot_win", lambda *_args, **_kwargs: False)
+        reference = optimize(expression, default_catalogue(), cost_profile, limits)
+    assert undeclared.plan.steps == declared.plan.steps
+    assert undeclared.plan.result == declared.plan.result
+    assert undeclared.plan.total_cost == declared.plan.total_cost
+    assert declared.expanded_states < undeclared.expanded_states
+    assert undeclared.expanded_states == reference.expanded_states
+
+
+def test_a_history_sensitive_model_is_refused_rather_than_searched_with_an_expression_only_key() -> None:
+    class HistoryModel(_OperandAwareModel):
+        cost_locality = CostLocality.HISTORY_SENSITIVE
+
+    expression = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2))))
+    with pytest.raises(ValueError, match="extended search state"):
+        optimize(expression, default_catalogue(), HistoryModel())
+
+
+def test_a_malformed_locality_declaration_is_rejected() -> None:
+    class MalformedModel(_OperandAwareModel):
+        cost_locality = "local"  # type: ignore[assignment]
+
+    expression = expression_from_linear_form(LinearForm.from_pairs(((2, 5), (3, 2))))
+    with pytest.raises(TypeError, match="CostLocality"):
+        optimize(expression, default_catalogue(), MalformedModel())
