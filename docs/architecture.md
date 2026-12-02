@@ -159,14 +159,49 @@ axes or operation order from a scalar result.
 The initial `CostProfile` is a strict, versioned TOML table with separate
 rewrite and primitive-operation prices. Its packaged values are provisional
 relative-effort weights, not empirically calibrated human measurements. Custom
-`CostModel` implementations can inspect richer context without changing rules
-or the optimizer.
+`CostModel` implementations can inspect richer facts of one operation or one
+application without changing rules or the optimizer. A model whose prices depend
+on more than that is non-local; see the next section.
 
 The current search objective prices rewrite applications and the explicit
 primitive-operation tree. It preserves the `EvaluationPlan` and its task order,
 but does not yet assign a separate cost to working-memory occupancy or task
 scheduling. Those are future interpretations of preserved structure, not
 claims already covered by the current objective.
+
+## The teacher objective and the cost components it requires
+
+The optimizer is a teacher: it should present the derivation that is cheapest
+for a human mind evaluating the pairing, so cost means human cognitive effort,
+not machine operations or algebraic steps alone. The motivation and acceptance
+criteria are recorded in `docs/work-orders/human-cost-model.md`.
+
+A model that claims to serve this objective must be able to charge for each of
+the five components below. Their numerical constants are secondary and
+provisional; the structure must already admit them.
+
+| # | Component | What its price depends on | Status in the contracts |
+|---|---|---|---|
+| 1 | Local arithmetic of the terminal expression | each `PrimitiveOperation`: kind, operands, result, site | Local. Serviced by `primitive_cost`. |
+| 2 | Per-rewrite structural cost | the `RewriteApplication` and its typed witness (axes touched, residual size) | Local. Serviced by `rewrite_cost`. |
+| 3 | Working-memory occupancy: distinct live intermediate results (a repeated sub-expression is a memoised thunk once written down) and derivation length | the whole terminal expression and its `EvaluationPlan`; step count where the model charges for it | Non-local and plan-wide, but history-free. Not expressible through per-operation prices, because an equal subtree elsewhere changes a subtree's price. Needs a plan-level pricing hook (reserved, not yet defined). Depth is already part of the search state. |
+| 4 | Cumulative axis and permutation bookkeeping | the sequence of axis-sensitive applications so far, not only one witness | Non-local and history-dependent. Needs the extended search state below. |
+| 5 | Task and evaluation-plan scheduling: order of resolution and pending operations held at once | the `EvaluationPlan` | Non-local and plan-wide, like component 3. `EvaluationPlan` already separates residual tasks from assembly, so room exists without redesigning the search state. |
+
+Only components 1 and 2 are serviced today. The current objective prices exactly
+those, and no document or message should claim it prices 3, 4, or 5.
+
+A model declares what its prices may depend on with `cost_locality`
+(`CostLocality.LOCAL` or `CostLocality.NON_LOCAL`). The optimizer accepts local
+models, and models that declare nothing, which are assumed to honour only the
+per-operation and per-application contract. It refuses a `NON_LOCAL` model
+rather than search it with contracts that would be unsound for it.
+
+Calibrating the constants takes roughly ten hours of end-user measurement
+(timing, error rates, subjective load on representative forms). It is a backlog
+item for the end user, not a prerequisite for structural work. The packaged
+profile stays provisional, and a `CostModel` is injected per run, so different
+people can use different tables.
 
 ## Optimizer contract
 
@@ -250,9 +285,10 @@ unchanged. `expanded_states` counts states actually dequeued and evaluated, so
 it is lower than before; a search that used to stop at a limit may now run
 further and finish.
 
-The proof relies on **cost locality**, a property of any `CostModel`: a primitive
-operation is priced from that `PrimitiveOperation` alone (kind, operands, result,
-and site). A value-preserving rewrite leaves every operation outside the
+The proof relies on **cost locality**, which a `CostModel` declares with
+`cost_locality = CostLocality.LOCAL`: a primitive operation is priced from that
+`PrimitiveOperation` alone (kind, operands, result, and site), and a rewrite from
+its `RewriteApplication` alone. A value-preserving rewrite leaves every operation outside the
 replaced subtree unchanged, including its operands and its path, so
 
     T(after) = T(before) - T(replaced subtree) + T(replacement),
@@ -263,12 +299,45 @@ only when its floor, or its exact total, exceeds the incumbent by a relative
 margin of 10^-12, far above the rounding of 28-digit `Decimal` sums, so a
 discarded leaf is strictly worse in exact arithmetic.
 
-A cost model that prices an operation from anything else (hidden state,
-the whole expression, or search history) violates the `CostModel` contract and
-would make this pruning unsound. The test suite checks locality for a flat
-profile and for a model whose prices depend on operand size, axis, and path, and
-checks that pruned and unpruned searches return identical plans across
-tie-heavy, zero-cost, and operand-aware models.
+Leaf pruning therefore runs only for a model that declares `LOCAL`. A model that
+declares nothing receives the same plan with no pruning, and a `NON_LOCAL` model
+is refused (see "Extended contracts for non-local models"). The test suite
+checks locality for a flat profile and for a model whose prices depend on
+operand size, axis, and path, and checks that pruned and unpruned searches
+return identical plans across tie-heavy, zero-cost, and operand-aware models.
+
+### Extended contracts for non-local models
+
+A `NON_LOCAL` model is refused until the optimizer implements the contract for
+its kind. Neither kind may be run by retaining an expression-only frontier key
+while charging for derivation history; that would be unsound for the reasons
+above.
+
+**Plan-wide and history-free (components 3 and 5).** The terminal price is still
+a function of the current expression, so the frontier key, the dominance
+relation, and the single-plan result contract stay as they are. What must be
+added: a plan-level pricing hook on `CostModel` that prices an `EvaluationPlan`
+and is added to the terminal cost; terminal costing through that hook instead of
+incremental per-operation costing; and either no leaf pruning or a
+model-supplied lower bound on the plan price that is proved sound under every
+rewrite.
+
+**History-dependent (component 4).** The model must supply a typed context `C`:
+
+- an initial context;
+- a transition from `(context, application)` to the next context;
+- a dominance order on contexts, where `c` precedes `c'` only if no continuation
+  can cost more from `c` than from `c'` (a monotonicity obligation the model
+  author must prove);
+- an edge price that is a function of `(application, context)`.
+
+The algorithm must then change before such a model may be used. Each search
+node carries its context. The frontier key becomes `(expression, context)`, with
+Pareto labels over `(depth, accumulated cost, context)` under the model's
+order. The terminal price may take the context. Leaf pruning needs a
+model-supplied floor that is sound under the context, or it is disabled. The
+statement above that an edge price depends only on the current
+`RewriteApplication` is relaxed to include the context.
 
 ## Presentation
 

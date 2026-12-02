@@ -181,6 +181,14 @@ catalogue.
 - The current objective does not separately price working-memory occupancy or
   task scheduling. Do not claim that it does; the evaluation plan preserves
   that structure for future interpreters.
+- The teacher objective requires five cost components; only the first two are
+  serviced today. `docs/architecture.md` owns the contract and
+  `docs/work-orders/human-cost-model.md` the motivation.
+- Declare `cost_locality` on a model. Locality-dependent optimisations (today,
+  leaf pruning) run only for `CostLocality.LOCAL`; a model that declares nothing
+  gets none; a `NON_LOCAL` model is refused until the extended contracts in
+  `docs/architecture.md` are implemented. Never keep an expression-only frontier
+  key while charging for derivation history.
 
 ## Search and evaluation semantics
 
@@ -235,6 +243,8 @@ document any changed optimality or completion guarantees.
   implementation-status register.
 - `docs/architecture.md` owns architecture, algebra, evaluation, cost, and
   search contracts.
+- `docs/work-orders/` holds open work orders. They state motivation and
+  acceptance criteria; the contracts that result belong in `docs/architecture.md`.
 - `docs/integration.md` owns the caller boundary with gorith.
 - `src/gorith_rex/default-costs.toml` owns provisional packaged cost values.
 
