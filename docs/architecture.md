@@ -339,6 +339,34 @@ model-supplied floor that is sound under the context, or it is disabled. The
 statement above that an edge price depends only on the current
 `RewriteApplication` is relaxed to include the context.
 
+### Search strategies
+
+`Optimizer` is an injectable strategy over the shared expression, rule, and cost
+contracts, and every strategy must preserve them: the same objective, the same
+state identity and `(depth, accumulated cost)` dominance, the same limits and
+stop reasons, and the same refusal of inputs and models
+(`check_search_inputs`). `optimize` is the exact reference. A new strategy is
+tested differentially against it.
+
+`optimize_best_first` orders its queue by the projected total, the accumulated
+rewrite cost plus the state's own terminal cost, instead of by accumulated cost.
+Every generated state is a valid plan, so it is evaluated as a candidate when it
+is generated. A state is skipped only when its accumulated rewrite cost already
+reaches the incumbent total, so a search that is not truncated is exhaustive and
+returns the same optimal total as `optimize`. Three differences are part of its
+contract:
+
+- Among plans that tie exactly it may return a different one, because discovery
+  order differs. The first-discovered tie rule of `optimize` does not apply.
+- It cannot stop early on the incumbent, because its queue is not ordered by
+  accumulated cost, so completing a search can cost somewhat more than
+  `optimize`. Its advantage is the plan quality reached under a small
+  application or expansion budget.
+- For a model that declares `CostLocality.LOCAL` it derives a state's terminal
+  cost from its parent's by locality to order the queue. Every plan it records is
+  re-costed exactly. For a model that declares nothing it costs every state
+  exactly.
+
 ## Presentation
 
 The original `DotProduct` problem is rendered as two aligned square-bracket

@@ -197,6 +197,10 @@ value-preserving rewrite applications. It minimizes accumulated rewrite cost
 plus explicit primitive-operation cost of the terminal expression.
 
 - Keep all edge costs finite and non-negative when using Dijkstra.
+- `optimize` is the exact reference strategy. Other strategies, such as
+  `optimize_best_first`, are injected behind the `Optimizer` protocol, must
+  preserve the contracts in `docs/architecture.md`, and are tested
+  differentially against `optimize` before they are trusted.
 - Preserve explicit bounds on expansions, rewrite depth, expression size, and
   generated applications.
 - A truncated search returns a best-known plan, not a proven global optimum.

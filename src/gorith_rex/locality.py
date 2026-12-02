@@ -35,7 +35,7 @@ class ReplacementCosts:
     computed once and shared by every application at that path.
     """
 
-    __slots__ = ("_parent_terminal", "_cost_model", "_outside_by_path")
+    __slots__ = ("_cost_model", "_outside_by_path", "_parent_terminal")
 
     def __init__(self, parent_terminal: Decimal, cost_model: CostModel) -> None:
         self._parent_terminal = parent_terminal

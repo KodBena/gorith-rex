@@ -96,10 +96,16 @@ candidates until implemented and tested.
 
 ## Costs and search
 
-The default optimizer uses bounded Dijkstra search. Its current objective is
-rewrite cost plus primitive-operation cost. Search limits cap expansions,
-rewrite depth, expression size, and generated applications. An incomplete
-search returns a best-known plan but does not claim a global optimum.
+The default optimizer, `optimize`, uses bounded Dijkstra search. Its current
+objective is rewrite cost plus primitive-operation cost. Search limits cap
+expansions, rewrite depth, expression size, and generated applications. An
+incomplete search returns a best-known plan but does not claim a global optimum.
+
+`optimize_best_first` is an alternative strategy over the same graph, objective,
+and limits. It orders the search by the projected total of each state, so it
+reaches good plans much sooner, which suits a small application budget and
+interactive use. Run to completion it returns the same optimal total as
+`optimize`; pass it as the `optimizer` argument of `optimize_linear_form`.
 
 `CostModel` receives full rewrite witnesses and primitive operations with
 exact operands, expression paths, and optional vector-axis identities. This
