@@ -25,6 +25,16 @@ same syntax can be interpreted as an exact integer, a node count, a rendering,
 or another derived view. `expression_value` is the exact-integer
 interpretation.
 
+`fold_expression` accepts an optional `ExpressionMemo` that recalls and
+records the result for a compound node. `expression_value` uses one that
+caches the integer in a slot on the node itself. The slot is derived data of
+an immutable node: it is excluded from construction, equality, and
+representation, so it can never change what a node is, only how often its value
+is computed. Rewriting a subtree reuses unchanged sibling nodes, so they keep
+their cached values and the whole-expression value check made for every
+`RewriteApplication` costs the changed path rather than the whole expression.
+A memo is only for algebras whose results are never `None`.
+
 Equal integer values do not imply interchangeable expression states. The
 optimizer searches structurally distinct expressions; it does not quotient
 them by denotation. This is intentional: equivalent expressions can have

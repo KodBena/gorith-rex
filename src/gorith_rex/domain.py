@@ -6,8 +6,19 @@ an integer, a cost, a rendering, or another derived view.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol, TypeAlias, TypeVar
+
+
+def _value_cache() -> int | None:
+    """Declare a lazily filled exact-integer-value slot, excluded from init, repr and equality.
+
+    Nodes are immutable, so a node's integer value is a pure function of its
+    fields.  It is cached on the node itself; rewriting one subtree shares the
+    unchanged siblings, which therefore keep their cached values.  Typed as the
+    slot's own type, as ``dataclasses.field`` types its default.
+    """
+    return field(default=None, init=False, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -221,6 +232,8 @@ class DotProduct:
     left: VectorExpression
     right: VectorExpression
 
+    _value: int | None = _value_cache()
+
     def __post_init__(self) -> None:
         if not isinstance(self.left, (Vector, ShiftedVector)) or not isinstance(self.right, (Vector, ShiftedVector)):
             raise TypeError("dot-product operands must be Vector or ShiftedVector values")
@@ -253,6 +266,8 @@ class VectorSum:
 
     vector: VectorExpression
 
+    _value: int | None = _value_cache()
+
     def __post_init__(self) -> None:
         if not isinstance(self.vector, (Vector, ShiftedVector)):
             raise TypeError("vector sum requires a Vector or ShiftedVector")
@@ -263,6 +278,8 @@ class Sum:
     """A sum of at least two expressions; operand order is part of the syntax."""
 
     terms: tuple[Expression, ...]
+
+    _value: int | None = _value_cache()
 
     def __post_init__(self) -> None:
         if not isinstance(self.terms, tuple) or len(self.terms) < 2:
@@ -278,6 +295,8 @@ class Difference:
     minuend: Expression
     subtrahend: Expression
 
+    _value: int | None = _value_cache()
+
     def __post_init__(self) -> None:
         _require_expressions((self.minuend, self.subtrahend))
 
@@ -289,6 +308,8 @@ class Product:
     left: Expression
     right: Expression
 
+    _value: int | None = _value_cache()
+
     def __post_init__(self) -> None:
         _require_expressions((self.left, self.right))
 
@@ -299,6 +320,8 @@ class ExactQuotient:
 
     numerator: Expression
     denominator: Expression
+
+    _value: int | None = _value_cache()
 
     def __post_init__(self) -> None:
         _require_expressions((self.numerator, self.denominator))
@@ -316,6 +339,8 @@ class Power:
 
     base: Expression
     exponent: int
+
+    _value: int | None = _value_cache()
 
     def __post_init__(self) -> None:
         _require_expressions((self.base,))
@@ -345,33 +370,68 @@ class ExpressionAlgebra(Protocol[T]):
     def power(self, base: T, exponent: int) -> T: ...
 
 
-def fold_expression(expression: Expression, algebra: ExpressionAlgebra[T]) -> T:
-    """Interpret the initial expression algebra with a caller-provided algebra."""
+class ExpressionMemo(Protocol[T]):
+    """Recalls and records a fold result for a compound node (never for a literal).
+
+    ``recall`` returns ``None`` when nothing is recorded, so a memo is only for
+    algebras whose results are never ``None``.
+    """
+
+    def recall(self, expression: Expression) -> T | None: ...
+    def remember(self, expression: Expression, result: T) -> None: ...
+
+
+def fold_expression(
+    expression: Expression,
+    algebra: ExpressionAlgebra[T],
+    memo: ExpressionMemo[T] | None = None,
+) -> T:
+    """Interpret the initial expression algebra with a caller-provided algebra.
+
+    A memo, when given, short-circuits compound nodes whose result it already
+    holds and records the ones computed here; it must be a pure function of the
+    node for the given algebra.
+    """
     if isinstance(expression, IntegerLiteral):
         return algebra.integer(expression.value)
+    if memo is not None:
+        recalled = memo.recall(expression)
+        if recalled is not None:
+            return recalled
+        computed = _fold_compound(expression, algebra, memo)
+        memo.remember(expression, computed)
+        return computed
+    return _fold_compound(expression, algebra, None)
+
+
+def _fold_compound(
+    expression: Expression,
+    algebra: ExpressionAlgebra[T],
+    memo: ExpressionMemo[T] | None,
+) -> T:
     if isinstance(expression, DotProduct):
         return algebra.dot_product(expression.left, expression.right)
     if isinstance(expression, VectorSum):
         return algebra.vector_sum(expression.vector)
     if isinstance(expression, Sum):
-        return algebra.sum(tuple(fold_expression(term, algebra) for term in expression.terms))
+        return algebra.sum(tuple(fold_expression(term, algebra, memo) for term in expression.terms))
     if isinstance(expression, Difference):
         return algebra.difference(
-            fold_expression(expression.minuend, algebra),
-            fold_expression(expression.subtrahend, algebra),
+            fold_expression(expression.minuend, algebra, memo),
+            fold_expression(expression.subtrahend, algebra, memo),
         )
     if isinstance(expression, Product):
         return algebra.product(
-            fold_expression(expression.left, algebra),
-            fold_expression(expression.right, algebra),
+            fold_expression(expression.left, algebra, memo),
+            fold_expression(expression.right, algebra, memo),
         )
     if isinstance(expression, ExactQuotient):
         return algebra.exact_quotient(
-            fold_expression(expression.numerator, algebra),
-            fold_expression(expression.denominator, algebra),
+            fold_expression(expression.numerator, algebra, memo),
+            fold_expression(expression.denominator, algebra, memo),
         )
     if isinstance(expression, Power):
-        return algebra.power(fold_expression(expression.base, algebra), expression.exponent)
+        return algebra.power(fold_expression(expression.base, algebra, memo), expression.exponent)
     raise TypeError(f"unsupported expression type: {type(expression).__name__}")
 
 
@@ -427,6 +487,21 @@ def _require_expressions(values: tuple[object, ...]) -> None:
         raise TypeError("arithmetic operands must be Expression values")
 
 
+class _NodeValueMemo(ExpressionMemo[int]):
+    """Stateless adapter over each compound node's own ``_value`` slot."""
+
+    def recall(self, expression: Expression) -> int | None:
+        # ``getattr`` keeps an unsupported operand reaching the fold's own TypeError.
+        recorded: int | None = getattr(expression, "_value", None)
+        return recorded
+
+    def remember(self, expression: Expression, result: int) -> None:
+        object.__setattr__(expression, "_value", result)
+
+
+_NODE_VALUES = _NodeValueMemo()
+
+
 def expression_value(expression: Expression) -> int:
     """Interpret the syntax as an exact, arbitrary-precision integer."""
-    return fold_expression(expression, _IntegerAlgebra())
+    return fold_expression(expression, _IntegerAlgebra(), _NODE_VALUES)
