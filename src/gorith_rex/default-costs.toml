@@ -1,0 +1,24 @@
+schema_version = 1
+identity = "provisional-relative-effort-v2"
+
+# These are deliberately provisional comparison weights, not measured user data.
+# They price one rewrite application. Structural witnesses retain per-axis counts
+# and block information so later models can price those facts more finely.
+[rewrite]
+gcd_extraction = 1.5
+local_factor_transposition = 0.35
+equal_coefficient_coalescing = 0.8
+minimum_baseline_peeling = 1.0
+abel_suffix_transformation = 1.2
+radix_digit_transpose = 1.4
+unit_coefficient_extraction = 0.5
+ones_vector_reduction = 0.25
+constant_coefficient_block_split = 0.8
+uniform_vector_offset_distribution = 0.7
+
+[primitive]
+addition = 1.0
+subtraction = 1.0
+multiplication = 1.5
+exact_division = 1.6
+power = 2.0

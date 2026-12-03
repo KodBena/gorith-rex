@@ -1,0 +1,390 @@
+# Architecture and contracts
+
+## Design objective
+
+Compositionality is the primary architectural property. The arithmetic syntax,
+vector operations, individual rewrite rules, evaluation planning, cost policy,
+and search strategy are separate collaborators. Each must be replaceable
+without reconstructing information owned by another.
+
+The governing design law is type-first: legal states and collaborator contracts
+are established by types before control flow. This architecture applies the
+repository's ADR-0000 and ADR-0012.
+
+## Arithmetic syntax as an initial algebra
+
+The immutable `Expression` sum type is the syntax of the arithmetic language.
+Its constructors include integer literals, paired-vector dot products, vector
+sums, ordinary sums, differences, products, exact quotients, and powers. The
+constructors preserve structure rather than normalizing expressions to their
+integer denotation.
+
+`ExpressionAlgebra[T]` describes an interpretation of every constructor.
+`fold_expression` is its catamorphism: a caller supplies an algebra and the
+same syntax can be interpreted as an exact integer, a node count, a rendering,
+or another derived view. `expression_value` is the exact-integer
+interpretation.
+
+`fold_expression` accepts an optional `ExpressionMemo` that recalls and
+records the result for a compound node. `expression_value` uses one that
+caches the integer in a slot on the node itself. The slot is derived data of
+an immutable node: it is excluded from construction, equality, and
+representation, so it can never change what a node is, only how often its value
+is computed. Rewriting a subtree reuses unchanged sibling nodes, so they keep
+their cached values and the whole-expression value check made for every
+`RewriteApplication` costs the changed path rather than the whole expression.
+A memo is only for algebras whose results are never `None`.
+
+Equal integer values do not imply interchangeable expression states. The
+optimizer searches structurally distinct expressions; it does not quotient
+them by denotation. This is intentional: equivalent expressions can have
+different derivations, vector axes, operation trees, pending work, and human
+evaluation costs.
+
+## Vectors and dot products
+
+`LinearForm` is the validated input boundary for the initial MAC shape: a
+non-empty immutable sequence of positive integer weight/coefficient pairs
+with strictly increasing weights. `expression_from_linear_form` translates it
+to a first-class `DotProduct`; it does not flatten the paired vectors into a
+sum of products.
+
+`Vector` is an immutable ordered sequence of integer components, each carrying
+a stable `AxisId`. An axis identity is not inferred from its current tuple
+position. Selection, component changes, and factor transposition preserve the
+original identities. `DotProduct` requires both vectors to have exactly the
+same axis-identity set. Pairing is by `AxisId`, not incidental storage order;
+the left vector's order is the canonical presentation and evaluation order.
+`DotProduct.aligned_vectors` exposes that canonical order to consumers.
+
+`ShiftedVector` represents a vector as a base vector plus one uniform integer
+offset on every component. It is not eagerly expanded into unrelated integer
+literals. A block split can therefore retain a relationship such as
+`[1 2 3] + 5 × [1 1 1]`, including when the source vector already had an
+independent offset.
+
+`VectorSum` is an explicit expression constructor for summing a vector's
+components. In particular, an all-ones dot-product reduction produces
+`VectorSum` rather than flattening the vector into literals. This preserves a
+shifted vector's source structure, axis identities, and per-axis offset
+operations for subsequent interpreters.
+
+Intermediate vectors can contain zero or signed integer components where a
+rewrite requires them. The stricter positive-value and ordering conditions
+belong to `LinearForm`, not to every intermediate representation.
+
+## Rewrite contract and typed evidence
+
+A `RewriteRule` has a stable `rule_id` and returns finite local
+`RuleCandidate` values for one expression node. It owns its algebra and exact
+applicability conditions; it does not own search, evaluation planning, or cost
+policy. `RewriteCatalogue` composes rules immutably, and `extend()` returns a
+new catalogue.
+
+Every `RewriteApplication` carries:
+
+- the before and after whole expressions;
+- the path and the before/after matched subexpressions;
+- a human-readable explanation; and
+- a typed `RuleWitness` containing structured facts specific to the rewrite.
+
+The witness is data, not prose. Examples include the exact axes transposed,
+the two GCDs and axis universe, the coefficient baseline, the radix and digit
+positions, and the block partition and uniform offsets. Cost interpreters can
+inspect those facts without parsing explanations or attempting to reconstruct
+discarded information from the result.
+
+The application boundary checks path validity, copy-on-write replacement,
+witness/rule identity, and exact whole-expression value preservation before
+search receives an application. A candidate that violates its preconditions
+must not be emitted; a value-changing candidate is rejected at this boundary.
+
+Rules are local. Composition is achieved by applying one checked result as the
+next rule's input. In particular, local factor transposition, GCD extraction,
+unit coefficient extraction, ones-vector reduction, and block splitting are
+separate applications rather than one macro hidden inside the optimizer.
+
+## Evaluation plans: residual tasks and pending operations
+
+`EvaluationPlan` is separate from both `Expression` and `RewritePlan`'s
+mathematical derivation. It contains:
+
+- independently resolvable `EvaluationTask` values, each holding a residual
+  expression;
+- an assembly expression made from literals, named task references, and
+  explicit pending arithmetic operations; and
+- an explicit task resolution order.
+
+The assembly is a multi-hole expression context. It may retain arbitrary
+subexpressions and combine any number of task results; it is not restricted to
+a single accumulator or one continuation hole. For example, an assembly can
+retain `5 + 3 × □t1`, or combine three independent tasks as
+`□t1 + □t2 + 5 × □t3`. A pending operation is inspectable data, not an opaque
+Python closure.
+
+The default evaluation planner identifies dot products and vector sums as
+residual tasks, and can isolate sums beneath multiplication while retaining
+the multiplier in the assembly. It produces a conservative schedule in
+expression order. `EvaluationPlanner` is an independent injected protocol, so a
+later scheduler can choose another decomposition or task order without
+changing the `EvaluationPlan` representation.
+
+The plan validates that task references are bound to declared task IDs and
+that resolving the complete assembly produces the source expression's exact
+value. Its trace records the focus task and the pending assembly before and
+after each substitution. The human-facing renderer shows those pending
+operations and residual tasks explicitly.
+
+The rewrite derivation explains why the expression is equivalent. The
+evaluation plan explains what the human evaluates and what remains to be done
+with each result. They must not be conflated.
+
+## Cost model and structural preservation
+
+`CostModel` is injected and must provide a stable identity and stable costs for
+the duration of one search. `rewrite_cost` receives the complete
+`RewriteApplication`, including its typed witness. `primitive_cost` receives a
+`PrimitiveOperation` with operation kind, exact operands and result, plus an
+`OperationSite` containing expression path, optional `AxisId`, and optional
+vector side.
+
+A dot product is interpreted as per-axis multiplications followed by additions
+in retained axis order. Shifted-vector component construction is exposed as a
+per-axis addition with its source side recorded. A `VectorSum` is interpreted
+as its per-axis offset additions, if any, followed by ordered additions of the
+components. Thus a future interpreter can price transposition per axis,
+inspect operand magnitudes, or estimate carry propagation without reconstructing
+axes or operation order from a scalar result.
+
+The initial `CostProfile` is a strict, versioned TOML table with separate
+rewrite and primitive-operation prices. Its packaged values are provisional
+relative-effort weights, not empirically calibrated human measurements. Custom
+`CostModel` implementations can inspect richer facts of one operation or one
+application without changing rules or the optimizer. A model whose prices depend
+on more than that is non-local; see the next section.
+
+The current search objective prices rewrite applications and the explicit
+primitive-operation tree. It preserves the `EvaluationPlan` and its task order,
+but does not yet assign a separate cost to working-memory occupancy or task
+scheduling. Those are future interpretations of preserved structure, not
+claims already covered by the current objective.
+
+## The teacher objective and the cost components it requires
+
+The optimizer is a teacher: it should present the derivation that is cheapest
+for a human mind evaluating the pairing, so cost means human cognitive effort,
+not machine operations or algebraic steps alone. The motivation and acceptance
+criteria are recorded in `docs/work-orders/human-cost-model.md`.
+
+A model that claims to serve this objective must be able to charge for each of
+the five components below. Their numerical constants are secondary and
+provisional; the structure must already admit them.
+
+| # | Component | What its price depends on | Status in the contracts |
+|---|---|---|---|
+| 1 | Local arithmetic of the terminal expression | each `PrimitiveOperation`: kind, operands, result, site | Local. Serviced by `primitive_cost`. |
+| 2 | Per-rewrite structural cost | the `RewriteApplication` and its typed witness (axes touched, residual size) | Local. Serviced by `rewrite_cost`. |
+| 3 | Working-memory occupancy: distinct live intermediate results (a repeated sub-expression is a memoised thunk once written down) and derivation length | the whole terminal expression and its `EvaluationPlan`; step count where the model charges for it | Non-local and plan-wide, but history-free. Not expressible through per-operation prices, because an equal subtree elsewhere changes a subtree's price. Needs a plan-level pricing hook (reserved, not yet defined). Depth is already part of the search state. |
+| 4 | Cumulative axis and permutation bookkeeping | the sequence of axis-sensitive applications so far, not only one witness | Non-local and history-dependent. Needs the extended search state below. |
+| 5 | Task and evaluation-plan scheduling: order of resolution and pending operations held at once | the `EvaluationPlan` | Non-local and plan-wide, like component 3. `EvaluationPlan` already separates residual tasks from assembly, so room exists without redesigning the search state. |
+
+Only components 1 and 2 are serviced today. The current objective prices exactly
+those, and no document or message should claim it prices 3, 4, or 5.
+
+A model declares what its prices may depend on with `cost_locality`
+(`CostLocality.LOCAL` or `CostLocality.NON_LOCAL`). The optimizer accepts local
+models, and models that declare nothing, which are assumed to honour only the
+per-operation and per-application contract. It refuses a `NON_LOCAL` model
+rather than search it with contracts that would be unsound for it.
+
+Calibrating the constants takes roughly ten hours of end-user measurement
+(timing, error rates, subjective load on representative forms). It is a backlog
+item for the end user, not a prerequisite for structural work. The packaged
+profile stays provisional, and a `CostModel` is injected per run, so different
+people can use different tables.
+
+## Optimizer contract
+
+The objective is accumulated rewrite cost plus the primitive-operation cost of
+the terminal expression.
+
+The initial strategy is bounded Dijkstra search over the directed graph of
+exact, value-preserving rewrite applications. It has explicit limits on
+expansions, rewrite depth, expression size, and generated applications. The
+per-expression frontier retains non-dominated labels by rewrite depth and
+accumulated rewrite cost.
+
+### State identity and derivation multiplicity
+
+The frontier key is full structural `Expression` equality, not integer
+denotation and not rewrite history. This merge is sound for the current
+contracts for four reasons:
+
+1. A `RewriteRule` is a pure, stable function of its input expression. The
+   same expression therefore has the same ordered set of outgoing
+   `RuleCandidate` values regardless of how it was reached.
+2. Each edge cost is a pure, stable function of that complete
+   `RewriteApplication`. It may inspect the current edge's explanation and
+   witness, so two applications with the same destination may have different
+   prices. It cannot depend on the preceding derivation history.
+3. Terminal primitive-operation cost and evaluation planning depend on the
+   current expression, not on the path used to reach it.
+4. The only path-dependent search resource is rewrite depth. The frontier
+   therefore retains the Pareto labels `(depth, accumulated rewrite cost)`
+   for each expression. A label dominates another only when it is no deeper
+   and no more expensive, leaving at least as much remaining rewrite budget
+   and no worse accumulated objective.
+
+Consequently, all derivations reaching the same expression have the same
+possible continuations and the same continuation costs. The optimizer prices
+each `RewriteApplication` **before** applying frontier dominance. Thus a
+witness-sensitive cost model can choose the cheaper of two applications that
+produce an equal expression; the more expensive one cannot improve any
+continuation from that expression.
+
+There are two deliberately different multiplicity contracts:
+
+- `applications_for` enumerates every non-identity candidate application,
+  including candidates with equal replacements but distinct explanations or
+  witnesses. This is where derivation identity is preserved.
+- `OptimizationResult` contains one `RewritePlan`, not the family of all
+  optimal derivations. At an identical `(expression, depth, cost)` label, the
+  optimizer retains the first discovered representative. Discovery order is
+  determined by queue order, expression traversal, catalogue order, and the
+  rule's stable candidate-tuple order. This loses alternative witnesses from
+  the returned plan when they tie exactly, by design of the single-plan
+  contract; it does not lose a cheaper witness-sensitive route.
+
+This equivalence would cease to hold if a future rule depended on prior
+applications, if edge pricing depended on prior witnesses, or if terminal
+planning/cost depended on derivation history. Such a feature must add its
+history-dependent context to the typed search state and its relevant
+collaborator signatures before changing the algorithm; retaining an
+expression-only key in that model would be unsound. A caller that needs every
+optimal derivation likewise needs an explicit multi-plan result contract,
+rather than relying on the current single-plan optimizer.
+
+A complete result means the reachable graph within the invocation's explicit
+bounds was exhausted or pruned by the cost bound. An expansion or application
+limit means search was truncated. A truncated result remains a valid
+best-known replayable plan but is not claimed to be globally cheapest.
+
+The callable `Optimizer` protocol is the search-strategy seam. The
+`EvaluationPlanner` is a separate seam. Replacing either does not require
+changing the arithmetic syntax, rule contracts, or evaluation-plan
+representation.
+
+### Leaf pruning and cost locality
+
+A state at the rewrite-depth limit is never expanded, so its total (accumulated
+rewrite cost plus terminal primitive-operation cost) is known when it is
+generated. The optimizer does not queue such a leaf when it is provably
+strictly worse than the incumbent; it could neither win nor tie, so the
+returned plan, the first-discovered tie rule, and `generated_applications` are
+unchanged. `expanded_states` counts states actually dequeued and evaluated, so
+it is lower than before; a search that used to stop at a limit may now run
+further and finish.
+
+The proof relies on **cost locality**, which a `CostModel` declares with
+`cost_locality = CostLocality.LOCAL`: a primitive operation is priced from that
+`PrimitiveOperation` alone (kind, operands, result, and site), and a rewrite from
+its `RewriteApplication` alone. A value-preserving rewrite leaves every operation outside the
+replaced subtree unchanged, including its operands and its path, so
+
+    T(after) = T(before) - T(replaced subtree) + T(replacement),
+
+each subtree costed at its own path. Dropping the non-negative last term gives
+a floor that needs no costing of the replacement. The optimizer discards a leaf
+only when its floor, or its exact total, exceeds the incumbent by a relative
+margin of 10^-12, far above the rounding of 28-digit `Decimal` sums, so a
+discarded leaf is strictly worse in exact arithmetic.
+
+Leaf pruning therefore runs only for a model that declares `LOCAL`. A model that
+declares nothing receives the same plan with no pruning, and a `NON_LOCAL` model
+is refused (see "Extended contracts for non-local models"). The test suite
+checks locality for a flat profile and for a model whose prices depend on
+operand size, axis, and path, and checks that pruned and unpruned searches
+return identical plans across tie-heavy, zero-cost, and operand-aware models.
+
+### Extended contracts for non-local models
+
+A `NON_LOCAL` model is refused until the optimizer implements the contract for
+its kind. Neither kind may be run by retaining an expression-only frontier key
+while charging for derivation history; that would be unsound for the reasons
+above.
+
+**Plan-wide and history-free (components 3 and 5).** The terminal price is still
+a function of the current expression, so the frontier key, the dominance
+relation, and the single-plan result contract stay as they are. What must be
+added: a plan-level pricing hook on `CostModel` that prices an `EvaluationPlan`
+and is added to the terminal cost; terminal costing through that hook instead of
+incremental per-operation costing; and either no leaf pruning or a
+model-supplied lower bound on the plan price that is proved sound under every
+rewrite.
+
+**History-dependent (component 4).** The model must supply a typed context `C`:
+
+- an initial context;
+- a transition from `(context, application)` to the next context;
+- a dominance order on contexts, where `c` precedes `c'` only if no continuation
+  can cost more from `c` than from `c'` (a monotonicity obligation the model
+  author must prove);
+- an edge price that is a function of `(application, context)`.
+
+The algorithm must then change before such a model may be used. Each search
+node carries its context. The frontier key becomes `(expression, context)`, with
+Pareto labels over `(depth, accumulated cost, context)` under the model's
+order. The terminal price may take the context. Leaf pruning needs a
+model-supplied floor that is sound under the context, or it is disabled. The
+statement above that an edge price depends only on the current
+`RewriteApplication` is relaxed to include the context.
+
+### Search strategies
+
+`Optimizer` is an injectable strategy over the shared expression, rule, and cost
+contracts, and every strategy must preserve them: the same objective, the same
+state identity and `(depth, accumulated cost)` dominance, the same limits and
+stop reasons, and the same refusal of inputs and models
+(`check_search_inputs`). `optimize` is the exact reference. A new strategy is
+tested differentially against it.
+
+`optimize_best_first` orders its queue by the projected total, the accumulated
+rewrite cost plus the state's own terminal cost, instead of by accumulated cost.
+Every generated state is a valid plan, so it is evaluated as a candidate when it
+is generated. A state is skipped only when its accumulated rewrite cost already
+reaches the incumbent total, so a search that is not truncated is exhaustive and
+returns the same optimal total as `optimize`. Three differences are part of its
+contract:
+
+- Among plans that tie exactly it may return a different one, because discovery
+  order differs. The first-discovered tie rule of `optimize` does not apply.
+- It cannot stop early on the incumbent, because its queue is not ordered by
+  accumulated cost, so completing a search can cost somewhat more than
+  `optimize`. Its advantage is the plan quality reached under a small
+  application or expansion budget.
+- For a model that declares `CostLocality.LOCAL` it derives a state's terminal
+  cost from its parent's by locality to order the queue. Every plan it records is
+  re-costed exactly. For a model that declares nothing it costs every state
+  exactly.
+
+## Presentation
+
+The original `DotProduct` problem is rendered as two aligned square-bracket
+vector rows, one above the other. Intermediate vector states retain that form,
+including explicit factors and affine shifts. Each rewrite step is presented
+with its rule identity and explanation. The final evaluation presentation
+exposes residual tasks and pending operations instead of hiding them in an
+opaque continuation.
+
+Presentation is a pure projection of `OptimizationResult`. It owns no session,
+persistence, or UI state.
+
+## Adding a rule
+
+State the exact identity and integral preconditions first. Implement one
+independently reviewable rule module, emit finite candidates only when the
+preconditions hold, attach a structured witness for facts later interpreters
+may need, register the rule in an explicit catalogue, add a cost to each
+profile enabling it, and test applicability, refusal, exact value preservation,
+and composition. Update the rewrite-rule concordance in the same change. The
+optimizer should not need modification merely because a rule is added.

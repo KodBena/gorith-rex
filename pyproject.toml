@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gorith-rex"
+version = "0.1.0"
+description = "Composable exact-integer rewrite engine for human arithmetic"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "Unlicense"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8", "mypy>=1.10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gorith_rex = ["py.typed", "default-costs.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+packages = ["gorith_rex"]

@@ -1,2 +1,117 @@
 # gorith-rex
-Expression rewriter for gorith
+
+`gorith-rex` is an independent, typed expression-rewriting engine for human
+arithmetic. It accepts a sparse positive-integer linear form (the shape of a
+`gorith` MAC allocation), preserves it as a paired-vector dot product, searches
+composable value-preserving rewrites, and returns a replayable derivation plus
+a compositional human evaluation plan.
+
+The repository is deliberately independent of `gorith`: it has no runtime
+imports from that project, no cache/session/persistence code, and no UI
+framework. A caller translates its arithmetic input into `LinearForm` and
+owns when and where to display the result.
+
+## Install and try
+
+The package targets Python 3.14 or newer and has no mandatory third-party
+runtime dependencies.
+
+```sh
+python -m pip install -e '.[test]'
+python -m pytest
+python -m mypy --strict
+```
+
+A minimal use from Python:
+
+```python
+from gorith_rex import (
+    LinearForm,
+    default_catalogue,
+    load_default_cost_profile,
+    optimize_linear_form,
+    render_optimization,
+)
+
+form = LinearForm.from_pairs(((3, 5), (7, 6), (10, 5)))
+costs = load_default_cost_profile()
+result = optimize_linear_form(form, default_catalogue(), costs)
+print(render_optimization(result))
+```
+
+The initial problem is preserved as two aligned vector rows, not flattened into
+a scalar sum:
+
+```text
+[ 3  7  10 ]
+[ 5  6   5 ]
+```
+
+For direct use, `DotProduct`, `Vector`, `ShiftedVector`, `VectorSum`, and stable
+`AxisId` values are public domain types. A dot product pairs its components by
+axis identity, preserving those identities when one factor is transposed or a
+block is selected. `ShiftedVector` retains common offsets such as
+`[1 2 3] + 5 × [1 1 1]` without expanding the relationship into unrelated
+literals.
+
+## Arithmetic syntax and interpretation
+
+The immutable `Expression` constructors form an initial algebra.
+`fold_expression` is its catamorphism: independent interpreters can give the
+same syntax exact-integer, rendering, node-count, or cost interpretations.
+`expression_value` is the exact-integer interpretation. Equal integer values
+do not imply structurally interchangeable expressions.
+
+Every rewrite application carries typed evidence in addition to its
+explanation. The evidence retains facts such as affected axes, block
+partitions, divisors, and uniform offsets. This is available to future cost
+models without parsing prose or reconstructing facts from the result.
+
+## Compositional evaluation
+
+`RewritePlan` contains a separate `EvaluationPlan`. It consists of named,
+independently resolvable residual tasks and an inspectable multi-hole assembly
+expression containing task references and pending operations. For example,
+a plan can retain `3 × □t1` while task `t1` resolves `8 + 11 + 5`; several
+tasks can also be resolved independently and substituted into a larger
+pending expression. These are data structures, not opaque Python closures.
+
+`EvaluationPlanner` is replaceable independently of the optimizer. Different
+planners can choose different decompositions or task orders without changing
+the mathematical expression, rewrite contracts, or evaluation-plan
+representation.
+
+See the [architecture contract](docs/architecture.md), the
+[rewrite-rule concordance](docs/rewrite-catalogue.md), and the
+[gorith integration seam](docs/integration.md).
+
+## Current built-in rules
+
+The built-in catalogue includes global GCD extraction, per-axis local factor
+transposition, equal-coefficient coalescing, minimum-baseline peeling, Abel
+suffix transformation, radix digit transposition, unit coefficient
+extraction, ones-vector reduction, uniform vector-offset distribution, and
+constant-coefficient block splitting. Other rules in `consult.md` remain
+candidates until implemented and tested.
+
+## Costs and search
+
+The default optimizer, `optimize`, uses bounded Dijkstra search. Its current
+objective is rewrite cost plus primitive-operation cost. Search limits cap
+expansions, rewrite depth, expression size, and generated applications. An
+incomplete search returns a best-known plan but does not claim a global optimum.
+
+`optimize_best_first` is an alternative strategy over the same graph, objective,
+and limits. It orders the search by the projected total of each state, so it
+reaches good plans much sooner, which suits a small application budget and
+interactive use. Run to completion it returns the same optimal total as
+`optimize`; pass it as the `optimizer` argument of `optimize_linear_form`.
+
+`CostModel` receives full rewrite witnesses and primitive operations with
+exact operands, expression paths, and optional vector-axis identities. This
+preserves information needed for later models that price per-axis
+transpositions or estimate addition effort from operand digits and carry
+propagation. The packaged profile is provisional relative effort, not
+empirically calibrated human data. The current objective does not yet assign a
+separate price to working-memory occupancy or evaluation-task scheduling;
+the evaluation plan preserves that structure for a future interpreter.
