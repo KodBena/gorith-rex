@@ -367,6 +367,38 @@ contract:
   re-costed exactly. For a model that declares nothing it costs every state
   exactly.
 
+### Native accelerator
+
+`optimize_native` runs `optimize_best_first` through a C++20 kernel
+(`native/rex_kernel.cpp`, loaded with `ctypes`) when the request is one the
+kernel mirrors, and otherwise falls back to the Python strategy. The kernel is an
+accelerator and never a second source of truth. It proposes a derivation as
+`(rule, application index, path)` steps; Python replays each step through the
+typed rules, rebuilds the `RewritePlan`, recomputes its cost, and raises
+`NativeKernelMismatch` on any disagreement. A kernel defect can therefore cost
+optimality but cannot return an invalid plan.
+
+Scope. The kernel serves the default catalogue and a flat `CostProfile` (one
+price per rule and per primitive kind), with exact integer arithmetic: prices
+with at most nine decimals, values within 64 bits. Anything else, including a
+custom catalogue, any other `CostModel`, or overflow, makes `native_search`
+return `None` and `optimize_native` use Python. Prices are scaled to integers, so
+sums and ties are exactly those of the `Decimal` arithmetic.
+
+Equivalence is the contract. For every input the kernel serves, the plan, the
+counters, and the stop reason are identical to `optimize_best_first`, including the
+off-by-one at an exact application budget. `tests/test_native.py` enforces this on
+real instances, on random forms and cost tables, on every limit, and on
+hand-built expressions that reach shifted vectors and every node kind. A change to
+a default rule's Python behaviour must be mirrored in the kernel in the same
+change.
+
+Non-flat cost models are outside the kernel today. A flat profile prices an
+expression from operation counts per node kind, which the kernel caches
+structurally. A model whose prices depend on operand size, digits, or site needs
+the kernel to carry operands, and a non-local model needs the extended search
+state described above; both are separate work.
+
 ## Presentation
 
 The original `DotProduct` problem is rendered as two aligned square-bracket

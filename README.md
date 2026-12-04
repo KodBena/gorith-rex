@@ -101,6 +101,10 @@ objective is rewrite cost plus primitive-operation cost. Search limits cap
 expansions, rewrite depth, expression size, and generated applications. An
 incomplete search returns a best-known plan but does not claim a global optimum.
 
+`optimize_native` runs `optimize_best_first` in a native kernel when it can and
+falls back to Python otherwise; build the kernel with `make -C native`. It needs a
+C++20 compiler and adds no Python dependency.
+
 `optimize_best_first` is an alternative strategy over the same graph, objective,
 and limits. It orders the search by the projected total of each state, so it
 reaches good plans much sooner, which suits a small application budget and
