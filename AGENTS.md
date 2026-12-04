@@ -157,6 +157,11 @@ Whenever a new rewrite rule is implemented:
 7. Keep [consult.md](consult.md) as the research/source record unless the
    maintainer explicitly asks to revise it. Do not copy its prose verbatim into
    the concordance.
+8. If the rule belongs to the default catalogue, or an existing default rule's
+   behaviour changes, mirror it in `native/rex_kernel.cpp` in the same change, or
+   make `native_search` decline the new catalogue. `tests/test_native.py` runs
+   the kernel against the Python strategy and fails on any divergence in plans or
+   counters; do not weaken it to make a port pass.
 
 The converse also applies: adding a paragraph to the concordance does not
 implement a rule. Status must reflect code actually registered in the relevant
@@ -224,6 +229,10 @@ document any changed optimality or completion guarantees.
   than layering casts over an unclear contract.
 - Run focused rule tests first, then `python -m pytest`. Run
   `python -m mypy --strict` and Ruff when available.
+- After any change to `native/rex_kernel.cpp`, also run `tests/test_native.py`
+  against the sanitizer build (`make -C native asan`, then the command in
+  `native/Makefile`). A relocating-storage bug in the kernel passed ordinary builds
+  and was found only because a differential run depended on call history.
 - Run under the declared Python floor (currently Python 3.14+) before claiming
   version compatibility. If a tool is unavailable, state that it was not run;
   do not imply a passing result or relax the version floor to accommodate an
