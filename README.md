@@ -98,7 +98,8 @@ candidates until implemented and tested.
 
 The opt-in `vector_sum_catalogue()` adds exact recognizers for scaled
 triangular-number and first-odd-number permutations, repeated periodic blocks
-with a truncated tail, and equal-value multiplicities. Compose it with
+with a truncated tail, and equal-value multiplicities represented as
+multiplicity dot products. Compose it with
 `default_catalogue().extend(*vector_sum_catalogue().rules)`; the standard
 ten-rule default and its native C++ acceleration remain unchanged. The native
 kernel declines the extended catalogue and `optimize_native` uses Python.

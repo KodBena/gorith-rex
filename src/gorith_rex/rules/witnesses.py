@@ -423,7 +423,7 @@ class VectorSumValueGroup:
 
 @dataclass(frozen=True, slots=True)
 class VectorSumMultiplicityWitness:
-    """The exact value-to-axis partition used by multiplicity coalescing."""
+    """Source-axis partition and coordinate mapping for the compressed dot product."""
 
     source_components: tuple[VectorSumSourceComponent, ...]
     groups: tuple[VectorSumValueGroup, ...]

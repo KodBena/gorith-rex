@@ -13,7 +13,7 @@ from gorith_rex import (
     load_default_cost_profile,
     optimize_best_first,
 )
-from gorith_rex.domain import Product, Sum
+from gorith_rex.domain import DotProduct, IntegerLiteral, Product, Sum
 from gorith_rex.expression import render
 from gorith_rex.rules import (
     RewriteApplication,
@@ -131,23 +131,64 @@ def test_periodic_reduction_refuses_nonperiodic_and_constant_sequences() -> None
         assert applications(source, VectorSumPeriodicBlockReductionRule()) == ()
 
 
-def test_multiplicity_coalescing_is_order_independent_and_axis_explicit() -> None:
+def test_multiplicity_coalescing_emits_a_dot_product_with_exact_axis_provenance() -> None:
     source = VectorSum(Vector.from_values((1, 2, 1, 2, 1)))
     candidates = applications(source, VectorSumMultiplicityCoalescingRule())
     assert len(candidates) == 1
     application = candidates[0]
     assert isinstance(application.witness, VectorSumMultiplicityWitness)
     assert tuple(group.value for group in application.witness.groups) == (1, 2)
-    assert tuple(len(group.axes) for group in application.witness.groups) == (3, 2)
-    assert render(application.after_expression) == "3 + 2 × 2"
+    assert tuple(tuple(axis.value for axis in group.axes) for group in application.witness.groups) == (
+        (0, 2, 4), (1, 3),
+    )
+    assert tuple(group.coalesced_axis.value for group in application.witness.groups) == (0, 1)
+    assert isinstance(application.after_subexpression, DotProduct)
+    assert tuple(
+        (axis.value, left, right)
+        for axis, left, right in application.after_subexpression.axis_pairs
+    ) == ((0, 3, 1), (1, 2, 2))
+    assert render(application.after_expression) == "[3 2] · [1 2]"
     assert expression_value(application.after_expression) == 7
 
 
 def test_multiplicity_coalescing_handles_zero_and_negative_values() -> None:
     source = VectorSum(Vector.from_values((-1, 0, -1, 2)))
     application = applications(source, VectorSumMultiplicityCoalescingRule())[0]
-    assert render(application.after_expression) == "-2 + 0 + 2"
+    assert isinstance(application.after_subexpression, DotProduct)
+    assert render(application.after_expression) == "[2 1 1] · [-1 0 2]"
     assert expression_value(application.after_expression) == 0
+
+
+def test_multiplicity_coalescing_preserves_shifted_source_evidence() -> None:
+    source = VectorSum(ShiftedVector(Vector.from_values((-1, 0, -1)), 2))
+    application = applications(source, VectorSumMultiplicityCoalescingRule())[0]
+    assert isinstance(application.witness, VectorSumMultiplicityWitness)
+    assert application.witness.source_offset == 2
+    assert tuple(group.value for group in application.witness.groups) == (1, 2)
+    assert isinstance(application.after_subexpression, DotProduct)
+    assert tuple(
+        (left, right)
+        for _, left, right in application.after_subexpression.axis_pairs
+    ) == ((2, 1), (1, 2))
+    assert expression_value(application.after_expression) == 4
+
+
+def test_multiplicity_coalescing_applies_recursively_inside_expression_trees() -> None:
+    source = Product(
+        IntegerLiteral(2),
+        VectorSum(Vector.from_values((1, 2, 1, 2, 1))),
+    )
+    candidates = tuple(applications_for(
+        source,
+        RewriteCatalogue((VectorSumMultiplicityCoalescingRule(),)),
+    ))
+    assert len(candidates) == 1
+    application = candidates[0]
+    assert application.path == (1,)
+    assert isinstance(application.after_subexpression, DotProduct)
+    assert isinstance(application.after_expression, Product)
+    assert expression_value(application.before_expression) == 14
+    assert expression_value(application.after_expression) == 14
 
 
 def test_vector_sum_catalogue_is_opt_in_and_costed() -> None:

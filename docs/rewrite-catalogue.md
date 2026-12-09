@@ -381,12 +381,21 @@ period, repeat count, tail length, axes, and source offset.
 
 **Implemented (opt-in)** · `vector_sum_multiplicity_coalescing`
 
-Group equal component values by frequency, independently of their positions.
-For example, `[1, 2, 1, 2, 1]` becomes `3 + 2 × 2`. This is different from
-periodic-block reduction: it intentionally forgets order in the resulting
-arithmetic expression, while its typed witness preserves the exact
-value-to-axis partition. It is useful when repeated values are visually
-distributed rather than adjacent.
+Group equal component values by frequency, independently of their positions,
+then represent the compressed sum as an actual `DotProduct`. For example,
+`[1, 2, 1, 2, 1]` becomes `[3 2] · [1 2]`: the first vector contains
+multiplicities and the second contains the corresponding distinct values.
+Their shared fresh axis identities pair each multiplicity with exactly one
+value. The typed witness records both sides of that mapping: every original
+source axis belongs to exactly one value group, and each group identifies its
+coordinate in the compressed dot product.
+
+This is different from periodic-block reduction: multiplicity coalescing
+intentionally forgets source order in the arithmetic representation, while
+periodic reduction depends on it. The rule is useful when repeated values are
+visually distributed rather than adjacent. It is also the direct algebraic
+form of counting frequencies and taking their dot product with the distinct
+values.
 
 ### Recognition boundary and further candidates
 
@@ -406,6 +415,16 @@ and a numeric tail retained, but a sequence such as
 explicit typed symbolic domain and corresponding interpretation, cost, and
 rewrite contracts; silently treating unknown symbols as integers would be
 dishonest.
+
+General collection of like terms across arbitrary `Sum` and other expression
+nodes is intentionally not folded into this integer-vector rule. Such a rule
+needs a typed equivalence relation for terms, a coefficient domain, and
+witnesses that preserve the source-term partition. This implementation is
+recursive only in the optimizer's existing sense: `applications_for` visits
+every expression-tree subnode, so a `VectorSum` nested in a larger expression
+can be coalesced; the rule itself remains a one-step transformation of one
+integer-valued `VectorSum`. Its `DotProduct` result then re-enters ordinary
+optimizer search and can be considered by other rules.
 
 Additional research candidates, not current implementations:
 
