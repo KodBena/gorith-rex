@@ -99,8 +99,9 @@ representation.
 
 See the [architecture contract](docs/architecture.md), the
 [rewrite-rule concordance](docs/rewrite-catalogue.md), the
-[capability manifest contract](docs/capabilities.md), and the
-[gorith integration seam](docs/integration.md).
+[capability manifest contract](docs/capabilities.md), the
+[end-to-end native benchmark report](docs/native-benchmark-report.md), and
+the [gorith integration seam](docs/integration.md).
 
 ## Current built-in rules
 
