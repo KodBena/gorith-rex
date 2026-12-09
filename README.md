@@ -82,7 +82,8 @@ the mathematical expression, rewrite contracts, or evaluation-plan
 representation.
 
 See the [architecture contract](docs/architecture.md), the
-[rewrite-rule concordance](docs/rewrite-catalogue.md), and the
+[rewrite-rule concordance](docs/rewrite-catalogue.md), the
+[capability manifest contract](docs/capabilities.md), and the
 [gorith integration seam](docs/integration.md).
 
 ## Current built-in rules
@@ -98,12 +99,14 @@ candidates until implemented and tested.
 
 The opt-in `vector_sum_catalogue()` adds exact recognizers for scaled
 triangular-number and first-odd-number permutations, repeated periodic blocks
-with a truncated tail, and equal-value multiplicities represented as
-multiplicity dot products. Compose it with
-`default_catalogue().extend(*vector_sum_catalogue().rules)`; the standard
-ten-rule default and its native C++ acceleration remain unchanged. The native
-kernel declines the extended catalogue and `optimize_native` uses Python.
-See the [VectorSum section of the rewrite concordance](docs/rewrite-catalogue.md#vectorsum-human-recognition-rules)
+with a truncated tail, and equal-value multiplicities represented as actual
+multiplicity `DotProduct` nodes with typed source-axis witnesses. The default
+catalogue remains the original ten rules. The native ABI v2 kernel registers
+all fourteen rules, and callers select any ordered subset by stable `RuleId`
+through `catalogue_for()`; the default membership is not silently expanded.
+The Python matcher contracts are authoritative, and every native derivation is
+replayed against them before it is accepted. See the [VectorSum section of the
+rewrite concordance](docs/rewrite-catalogue.md#vectorsum-human-recognition-rules)
 for identities, preconditions, limitations, and further candidates.
 
 ## Costs and search
@@ -113,8 +116,13 @@ objective is rewrite cost plus primitive-operation cost. Search limits cap
 expansions, rewrite depth, expression size, and generated applications. An
 incomplete search returns a best-known plan but does not claim a global optimum.
 
-`optimize_native` runs `optimize_best_first` in a native kernel when it can and
-falls back to Python otherwise; build the kernel with `make -C native`. It needs a
+`execute()` reports the engine that actually served a request. Use
+`ExecutionPreference.NATIVE_REQUIRED` to require native execution and receive
+a typed refusal when the request is unsupported; use
+`ExecutionPreference.PREFER_NATIVE` to allow a Python fallback that is
+explicitly marked `ExecutionBackend.PYTHON` with its native refusal reason.
+`optimize_native()` is native-only and raises `NativeExecutionRefused` rather
+than hiding a fallback. Build the kernel with `make -C native`; it requires a
 C++20 compiler and adds no Python dependency.
 
 `optimize_best_first` is an alternative strategy over the same graph, objective,

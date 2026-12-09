@@ -1,29 +1,156 @@
 # Integration boundary with gorith
 
-gorith-rex is a side repository and has no import dependency on gorith. The caller translates only the mathematical content of a validated MAC allocation into LinearForm, calls the optimizer, and consumes the returned derivation.
+gorith-rex is a side repository and has no import dependency on gorith. The
+caller translates only the mathematical content of a validated MAC allocation
+into a Rex expression, selects built-in rewrite IDs, injects one immutable cost
+snapshot, and consumes a replayable derivation. Rex owns rule registration,
+catalogue validation, Decimal validation, and native capability discovery;
+Gorith must not maintain a second registry or instantiate internal rule classes.
 
-For a gorith.mac.MacAllocation value, the adapter can be written on the gorith side as the following Python:
+## Discover capabilities and select rules
 
-    from gorith.mac import MacAllocation
-    from gorith_rex import (
-        CostModel,
-        LinearForm,
-        default_catalogue,
-        optimize_linear_form,
-        render_optimization,
-    )
+```python
+from gorith_rex import (
+    RuleId,
+    catalogue_for,
+    discover_capabilities,
+    default_catalogue,
+    vector_sum_catalogue,
+)
 
-    def recommend_mac_evaluation(
-        allocation: MacAllocation,
-        costs: CostModel,
-    ) -> str:
-        form = LinearForm.from_pairs(tuple(
-            (term.weight, term.coefficient)
-            for term in allocation.terms
-        ))
-        result = optimize_linear_form(form, default_catalogue(), costs)
-        return render_optimization(result)
+manifest = discover_capabilities()
+public_manifest = manifest.to_dict()  # JSON serializable, schema_version = 1
 
-This adapter transfers no cache, cover, exercise identity, answer, clock, or session state. The repository boundary is the algebraic value, which both sides can state and test independently.
+# Preserve the compatibility catalogue unless the application explicitly opts in.
+catalogue = default_catalogue().extend(*vector_sum_catalogue().rules)
 
-The example is illustrative and is not committed to gorith. The caller should load or construct one immutable cost-model snapshot and inject it; do not mutate or reload it during a search. Actual integration still needs a decision about invocation timing and presentation. The recommendation is explanatory assistance, not part of answer correctness or the performance ledger.
+# Or select any registered subset/order by its stable public IDs.
+catalogue = catalogue_for((
+    RuleId("ones_vector_reduction"),
+    RuleId("vector_sum_triangular_recognition"),
+    RuleId("vector_sum_multiplicity_coalescing"),
+))
+```
+
+`catalogue_for` rejects unknown and duplicate IDs and preserves caller order
+as the deterministic search tie-break. All four VectorSum rules are registered
+opt-in; the unchanged ten-rule `default_catalogue()` does not acquire them
+implicitly.
+
+The capability manifest distinguishes Python and native implementation
+availability from input-dependent applicability. Each rule entry contains its
+stable ID, description, matcher preconditions, and default-catalogue status.
+The native section reports the runtime ABI/wire versions, registered native
+IDs, finite request limits, integer width, exact-price precision, and native
+binary digest. Manifest discovery fails if the Python registry's declared
+native handlers and the loaded C++ registry drift.
+
+## Construct an immutable cost snapshot
+
+```python
+from decimal import Decimal
+from gorith_rex import (
+    PrimitiveKind,
+    make_cost_profile,
+    load_default_cost_profile,
+)
+
+# The packaged profile prices all fourteen registered rules and all five
+# primitive operation kinds. It can be validated against a selected subset.
+costs = load_default_cost_profile()
+costs.validate_catalogue(catalogue)
+```
+
+Applications with user-selected prices should construct the snapshot through
+`make_cost_profile(catalogue, identity=..., rewrite_prices=...,
+primitive_prices=...)`. The mapping must include exactly one price for every
+selected rule ID and all five primitive kinds: addition, subtraction,
+multiplication, exact division, and power. Values must be Python `int` or
+`Decimal`; binary floats are rejected. Rex enforces finite, non-negative
+prices and returns an immutable `CostProfile`. The caller must advance the
+identity/version when any price changes.
+
+```python
+custom_costs = make_cost_profile(
+    catalogue,
+    identity="allocation-effort:v1",
+    rewrite_prices={
+        RuleId("ones_vector_reduction"): Decimal("0.25"),
+        RuleId("vector_sum_triangular_recognition"): Decimal("0.30"),
+        RuleId("vector_sum_multiplicity_coalescing"): Decimal("0.45"),
+    },
+    primitive_prices={
+        PrimitiveKind.ADDITION: Decimal("1.0"),
+        PrimitiveKind.SUBTRACTION: Decimal("1.0"),
+        PrimitiveKind.MULTIPLICATION: Decimal("1.5"),
+        PrimitiveKind.EXACT_DIVISION: Decimal("1.6"),
+        PrimitiveKind.POWER: Decimal("2.0"),
+    },
+)
+```
+
+The packaged `provisional-relative-effort-v3` values are provisional relative
+weights, not empirical measurements of human performance. They must not be
+presented as calibrated facts.
+
+## Execute with an explicit backend policy
+
+```python
+from gorith_rex import (
+    ExecutionBackend,
+    ExecutionPreference,
+    OptimizationStrategy,
+    SearchLimits,
+    execute,
+)
+
+receipt = execute(
+    expression,
+    catalogue,
+    costs,
+    strategy=OptimizationStrategy.BEST_FIRST,
+    limits=SearchLimits(
+        max_expansions=10_000,
+        max_rewrites=4,
+        max_expression_nodes=200,
+        max_applications=50_000,
+    ),
+    preference=ExecutionPreference.NATIVE_REQUIRED,
+)
+
+assert receipt.backend is ExecutionBackend.NATIVE
+result = receipt.result
+```
+
+`NATIVE_REQUIRED` raises `NativeExecutionRefused` with a structured
+`NativeRefusal.reason` and detail when any selected rule lacks a native
+implementation or another native envelope constraint is exceeded. It never
+silently drops selected rules and never reports a Python fallback as native.
+
+`PREFER_NATIVE` attempts the same native request. If declined, it returns an
+`ExecutionReceipt` whose `backend` is `ExecutionBackend.PYTHON` and whose
+`native_refusal` explains why the Python strategy served the request.
+`PYTHON_ONLY` skips native execution deliberately. The native-only
+`optimize_native()` compatibility entry point raises on refusal; use
+`execute()` whenever fallback policy or engine provenance matters.
+
+## Mathematical boundary
+
+For a `gorith.mac.MacAllocation` value, the original algebraic translation is:
+
+```python
+from gorith.mac import MacAllocation
+from gorith_rex import LinearForm, expression_from_linear_form
+
+def expression_for_allocation(allocation: MacAllocation):
+    form = LinearForm.from_pairs(tuple(
+        (term.weight, term.coefficient)
+        for term in allocation.terms
+    ))
+    return expression_from_linear_form(form)
+```
+
+This adapter transfers no cache, cover, exercise identity, answer, clock, or
+session state. The repository boundary is the algebraic value, which both sides
+can state and test independently. The recommendation is explanatory
+assistance, not part of answer correctness or the performance ledger.
