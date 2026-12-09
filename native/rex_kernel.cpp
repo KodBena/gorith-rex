@@ -1051,6 +1051,7 @@ int32_t rex_max_rewrites() { return kMaxSteps; }
 int32_t rex_max_path() { return kMaxPath; }
 int32_t rex_max_expression_nodes() { return kMaxExpressionNodes; }
 int64_t rex_max_applications() { return kMaxApplications; }
+int64_t rex_max_expansions() { return std::numeric_limits<int64_t>::max(); }
 int32_t rex_max_price_decimals() { return kMaxPriceDecimals; }
 int32_t rex_integer_width_bits() { return 64; }
 
