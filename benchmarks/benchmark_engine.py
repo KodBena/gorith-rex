@@ -48,6 +48,7 @@ from gorith_rex.native import (
 )
 from gorith_rex.optimizer import OptimizationResult, SearchLimits
 from gorith_rex.rules import RULE_DEFINITIONS
+from gorith_rex.rules.api import RewriteCatalogue
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +70,7 @@ class _KernelInvocation:
 
 def _prepare_kernel_invocation(
     expression: Expression,
-    catalogue,
+    catalogue: RewriteCatalogue,
     costs: CostProfile,
     limits: SearchLimits,
 ) -> _KernelInvocation:
@@ -138,7 +139,7 @@ def _assert_kernel_invocation_matches(
     for index, step in enumerate(result.plan.steps):
         rule_index = outcome.step_rule[index]
         path_len = outcome.step_path_len[index]
-        if rule_index < 0 or rule_index >= len(invocation.rule_ids) or path_len < 0:
+        if rule_index < 0 or rule_index >= len(invocation.rule_ids) or not 0 <= path_len <= 32:
             raise AssertionError(f"isolated native step {index} has invalid rule/path metadata")
         if invocation.rule_ids[rule_index] != step.application.rule_id:
             raise AssertionError(f"isolated native step {index} has a different rule ID")
