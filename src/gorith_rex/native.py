@@ -131,6 +131,7 @@ class NativeKernelInfo:
     max_path: int
     max_expression_nodes: int
     max_applications: int
+    max_expansions: int
     max_price_decimals: int
     integer_width_bits: int
 
@@ -141,7 +142,7 @@ class NativeKernelInfo:
             raise ValueError("native rule registry contains an invalid rule ID")
         if any(value < 1 for value in (
             self.max_axes, self.max_rewrites, self.max_path, self.max_expression_nodes,
-            self.max_applications, self.integer_width_bits,
+            self.max_applications, self.max_expansions, self.integer_width_bits,
         )):
             raise ValueError("native kernel limits must be positive")
 
@@ -237,6 +238,7 @@ def _configure_library(library: ctypes.CDLL) -> None:
     ):
         getattr(library, name).restype = ctypes.c_int32
     library.rex_max_applications.restype = ctypes.c_int64
+    library.rex_max_expansions.restype = ctypes.c_int64
     library.rex_best_first.restype = ctypes.c_int32
     library.rex_best_first.argtypes = (
         ctypes.POINTER(ctypes.c_int64), ctypes.c_int64,
@@ -270,6 +272,7 @@ def _read_kernel_info(library: ctypes.CDLL) -> NativeKernelInfo:
         max_path=int(library.rex_max_path()),
         max_expression_nodes=int(library.rex_max_expression_nodes()),
         max_applications=int(library.rex_max_applications()),
+        max_expansions=int(library.rex_max_expansions()),
         max_price_decimals=int(library.rex_max_price_decimals()),
         integer_width_bits=int(library.rex_integer_width_bits()),
     )
@@ -513,7 +516,7 @@ def _limit_refusal(limits: SearchLimits, info: NativeKernelInfo) -> NativeRefusa
             NativeDeclineReason.SEARCH_LIMIT,
             f"max_applications={limits.max_applications} exceeds native limit {info.max_applications}",
         )
-    if limits.max_expansions > _INT64_MAX:
+    if limits.max_expansions > info.max_expansions:
         return NativeRefusal(
             NativeDeclineReason.SEARCH_LIMIT,
             "max_expansions exceeds the native signed 64-bit counter range",

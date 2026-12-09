@@ -1,6 +1,27 @@
 """Composable exact-integer arithmetic rewriting for human calculation."""
 from .best_first import optimize_best_first
-from .native import NativeKernelMismatch, optimize_native
+from .native import (
+    ExecutionBackend,
+    ExecutionPreference,
+    ExecutionReceipt,
+    NativeDeclineReason,
+    NativeExecutionRefused,
+    NativeKernelInfo,
+    NativeKernelMismatch,
+    NativeRefusal,
+    OptimizationStrategy,
+    attempt_native_search,
+    execute,
+    inspect_native_kernel,
+    optimize_native,
+)
+from .configuration import make_cost_profile, validate_cost_profile
+from .capabilities import (
+    CAPABILITY_SCHEMA_VERSION,
+    CapabilityManifest,
+    discover_capabilities,
+    verify_capability_manifest,
+)
 from .costs import (
     Cost,
     CostLocality,
@@ -106,12 +127,39 @@ from .rules import (
     VectorSumTriangularRecognitionRule,
     VectorSumTriangularWitness,
     VectorSumValueGroup,
+    RULE_DEFINITIONS,
+    RuleDefinition,
+    RuleId,
+    catalogue_for,
     default_catalogue,
+    rule_definitions,
     vector_sum_catalogue,
 )
 
 __all__ = [
     "AbelSuffixRule",
+    "ExecutionBackend",
+    "ExecutionPreference",
+    "ExecutionReceipt",
+    "NativeDeclineReason",
+    "NativeExecutionRefused",
+    "NativeKernelInfo",
+    "NativeRefusal",
+    "OptimizationStrategy",
+    "attempt_native_search",
+    "execute",
+    "inspect_native_kernel",
+    "make_cost_profile",
+    "validate_cost_profile",
+    "CAPABILITY_SCHEMA_VERSION",
+    "CapabilityManifest",
+    "discover_capabilities",
+    "verify_capability_manifest",
+    "RULE_DEFINITIONS",
+    "RuleDefinition",
+    "RuleId",
+    "catalogue_for",
+    "rule_definitions",
     "AbelSuffixWitness",
     "AlgebraicRewriteWitness",
     "AxisId",
