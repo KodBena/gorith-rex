@@ -42,7 +42,10 @@ The loaded kernel reports:
   count, generated applications, and expansion counter.
 - Signed integer width and maximum exact decimal places for scaled prices.
 
-ABI v2 supports wire format v2. Wire token 9 represents
+The public C-compatible declarations and the `RexOutcome` layout are defined
+in [`native/rex_kernel.h`](../native/rex_kernel.h); the Python `ctypes`
+structure is checked against this versioned boundary by the native differential
+tests. ABI v2 supports wire format v2. Wire token 9 represents
 `TriangularNumber(index)`; native rule requests carry a list of selected
 stable rule IDs with one exact scaled price for each. The native integer domain
 is signed 64-bit. Decimal prices are scaled only when all selected rewrite and

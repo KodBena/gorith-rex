@@ -136,21 +136,23 @@ silently drops selected rules and never reports a Python fallback as native.
 
 ## Mathematical boundary
 
-For a `gorith.mac.MacAllocation` value, the original algebraic translation is:
+The adapter should translate validated allocation facts into ordered
+`(weight, coefficient)` pairs. Rex does not prescribe or import Gorith's
+allocation object model:
 
 ```python
-from gorith.mac import MacAllocation
+from collections.abc import Iterable
 from gorith_rex import LinearForm, expression_from_linear_form
 
-def expression_for_allocation(allocation: MacAllocation):
-    form = LinearForm.from_pairs(tuple(
-        (term.weight, term.coefficient)
-        for term in allocation.terms
-    ))
+def rex_expression_for_pairs(
+    weighted_coefficients: Iterable[tuple[int, int]],
+):
+    form = LinearForm.from_pairs(tuple(weighted_coefficients))
     return expression_from_linear_form(form)
 ```
 
-This adapter transfers no cache, cover, exercise identity, answer, clock, or
-session state. The repository boundary is the algebraic value, which both sides
-can state and test independently. The recommendation is explanatory
-assistance, not part of answer correctness or the performance ledger.
+The caller is responsible for preserving the allocation's exact sparse
+weights and coefficient values while translating them to this algebraic
+boundary. The adapter transfers no cache, cover, exercise identity, answer,
+clock, or session state. The repository boundary is the mathematical value,
+which both sides can state and test independently.

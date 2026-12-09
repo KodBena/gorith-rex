@@ -1,11 +1,12 @@
 // Native best-first search kernel for gorith-rex.
 //
-// This is an accelerator, not a second source of truth.  It mirrors, rule for
-// rule and decision for decision, the Python strategy `optimize_best_first` for
-// the default ten-rule catalogue and a flat cost profile (one price per rewrite
-// rule and one per primitive-operation kind).  It returns a derivation as
-// (rule, application index, path) steps; Python replays those steps through the
-// typed rules, recomputes the cost, and refuses any disagreement.
+// This is an accelerator, not a second source of truth. It mirrors the Python
+// `optimize_best_first` strategy for the selected registered built-in rules
+// and a flat cost profile (one price per selected rewrite rule and one per
+// primitive-operation kind). The default catalogue remains ten rules; ABI v2
+// accepts any ordered subset of the fourteen registered IDs. It returns a
+// derivation as (selected-rule index, application index, path) steps; Python
+// replays those steps through the typed rules and refuses any disagreement.
 //
 // Mirrored sources (read them side by side):
 //   domain.py, expression.py      syntax, values, node counts, preorder paths
@@ -29,6 +30,7 @@
 #include <queue>
 #include <unordered_map>
 #include <vector>
+#include "rex_kernel.h"
 
 namespace {
 
@@ -51,13 +53,13 @@ inline i64 pow_checked(i64 base, i64 exponent) {
 
 enum Kind : i64 { LIT = 1, DOT, VSUM, SUM, DIFF, PROD, QUO, POW, VEC, SHIFT, TRI };
 enum Price : int { P_ADD = 0, P_SUB, P_MUL, P_DIV, P_POW, P_COUNT };
-constexpr int kMaxAxes = 64;
-constexpr int kMaxSteps = 64;
-constexpr int kMaxPath = 32;
-constexpr int kMaxRules = 14;
-constexpr int kMaxExpressionNodes = 1'000'000;
-constexpr int64_t kMaxApplications = std::numeric_limits<int32_t>::max();
-constexpr int kMaxPriceDecimals = 9;
+constexpr int kMaxAxes = REX_KERNEL_MAX_AXES;
+constexpr int kMaxSteps = REX_KERNEL_MAX_STEPS;
+constexpr int kMaxPath = REX_KERNEL_MAX_PATH;
+constexpr int kMaxRules = REX_KERNEL_MAX_RULES;
+constexpr int kMaxExpressionNodes = REX_KERNEL_MAX_EXPRESSION_NODES;
+constexpr int64_t kMaxApplications = REX_KERNEL_MAX_APPLICATIONS;
+constexpr int kMaxPriceDecimals = REX_KERNEL_MAX_PRICE_DECIMALS;
 
 struct Info {
   i64 value = 0;
@@ -1026,22 +1028,8 @@ struct Item {
 
 extern "C" {
 
-struct RexOutcome {
-  int32_t status;       // 0 ok; 1 arithmetic overflow; 2 invalid input or internal inconsistency; 3 unsupported size
-  int32_t stop_reason;  // 0 complete; 1 expansion limit; 2 application limit
-  int64_t expanded;
-  int64_t generated;
-  int64_t baseline_total;
-  int64_t best_total;
-  int32_t step_count;
-  int32_t step_rule[kMaxSteps];
-  int32_t step_app[kMaxSteps];
-  int32_t step_path_len[kMaxSteps];
-  int32_t step_path[kMaxSteps][kMaxPath];
-};
-
-int32_t rex_abi_version() { return 2; }
-int32_t rex_wire_format_version() { return 2; }
+int32_t rex_abi_version() { return REX_KERNEL_ABI_VERSION; }
+int32_t rex_wire_format_version() { return REX_KERNEL_WIRE_FORMAT_VERSION; }
 int32_t rex_native_rule_count() { return kRuleCount; }
 const char* rex_native_rule_id(int32_t index) {
   return index < 0 || index >= kRuleCount ? nullptr : kRuleRegistry[index].id;
@@ -1062,11 +1050,15 @@ int32_t rex_best_first(
     const int64_t* primitive_prices,   // addition, subtraction, multiplication, exact_division, power, scaled
     int64_t max_expansions, int64_t max_rewrites, int64_t max_nodes, int64_t max_applications,
     RexOutcome* out) {
+  if (out == nullptr) return 2;
   std::memset(out, 0, sizeof(RexOutcome));
   try {
+    if (program == nullptr || primitive_prices == nullptr || program_len <= 0 ||
+        max_expansions < 0 || max_rewrites < 0 || max_nodes <= 0 ||
+        max_applications < 0 || selected_rule_count < 0) throw Invalid{};
     if (max_rewrites > kMaxSteps || max_nodes > kMaxExpressionNodes ||
-        max_applications > kMaxApplications || selected_rule_count < 0 ||
-        selected_rule_count > kMaxRules || program_len <= 0) throw Unsupported{};
+        max_applications > kMaxApplications || selected_rule_count > kMaxRules)
+      throw Unsupported{};
     if (selected_rule_count > 0 && (selected_rule_ids == nullptr || rewrite_prices == nullptr)) throw Invalid{};
     std::vector<const RuleRegistration*> selected_rules;
     std::unordered_set<std::string> selected_ids;

@@ -13,11 +13,11 @@ CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -fPIC
 
 all: build/librex_kernel.so
 
-build/librex_kernel.so: rex_kernel.cpp
+build/librex_kernel.so: rex_kernel.cpp rex_kernel.h
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -shared -o $@ $<
 
-asan: rex_kernel.cpp
+asan: rex_kernel.cpp rex_kernel.h
 	mkdir -p build
 	$(CXX) -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fPIC -shared -o build/librex_kernel_asan.so $<
 
