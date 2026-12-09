@@ -224,6 +224,16 @@ def discover_capabilities() -> CapabilityManifest:
     library = load_native_library()
     native_info = inspect_native_kernel(library) if library is not None else None
     native_ids = set(native_info.rule_ids) if native_info is not None else set()
+    expected_native_ids = {
+        definition.rule_id.value for definition in RULE_DEFINITIONS if definition.native_expected
+    }
+    if native_info is not None and native_ids != expected_native_ids:
+        missing = sorted(expected_native_ids - native_ids)
+        unexpected = sorted(native_ids - expected_native_ids)
+        raise ValueError(
+            "native registry drift from Python rule contract; "
+            f"missing={missing}, unexpected={unexpected}",
+        )
     rules = tuple(
         RuleCapability(
             rule_id=definition.rule_id,
