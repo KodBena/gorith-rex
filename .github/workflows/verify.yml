@@ -22,6 +22,12 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
       - name: Build native kernel
         run: make -C native
+      - name: Stage native package data and verify an installed wheel
+        run: |
+          make -C native install
+          python -m pip wheel . --no-deps --wheel-dir dist
+          python -m pip install --no-deps --target /tmp/rex-wheel-check dist/*.whl
+          PYTHONPATH=/tmp/rex-wheel-check python -c "from gorith_rex import discover_capabilities; m = discover_capabilities(); assert m.native.available and len(m.native.rule_ids) == 14"
       - name: Run test suite
         run: python -m pytest -q
       - name: Run strict mypy

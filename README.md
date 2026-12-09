@@ -18,9 +18,25 @@ runtime dependencies.
 
 ```sh
 python -m pip install -e '.[test]'
+make -C native
 python -m pytest
 python -m mypy --strict
 ```
+
+The native library is optional for Python-only use. A source checkout
+can load it from `native/build/librex_kernel.so` after `make -C native`.
+To include it in a platform-specific wheel, stage the binary and the ABI
+sources into package data before building the wheel:
+
+```sh
+make -C native install
+python -m pip wheel . --no-deps --wheel-dir dist
+```
+
+The wheel contains the native shared library under
+`gorith_rex/_native/` and the matching C++ source, ABI header, and build
+recipe used by the capability source fingerprint. Set `REX_NATIVE_LIB` to an
+explicit library path when deploying the native binary separately.
 
 A minimal use from Python:
 

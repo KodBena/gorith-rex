@@ -161,25 +161,28 @@ def _package_version() -> str:
 
 
 def _source_revision() -> str:
+    """Fingerprint installed Python and native sources independent of install layout."""
     package_root = Path(__file__).resolve().parent
     repository_root = package_root.parents[1]
-    source_files = sorted(
-        path for path in package_root.rglob("*")
+    entries: dict[str, Path] = {
+        f"gorith_rex/{path.relative_to(package_root).as_posix()}": path
+        for path in package_root.rglob("*")
         if path.is_file() and path.suffix in {".py", ".toml"}
-    )
-    native_source = repository_root / "native" / "rex_kernel.cpp"
-    if native_source.is_file():
-        source_files.append(native_source)
+    }
+    bundled_native = package_root / "_native"
+    repository_native = repository_root / "native"
+    for filename in ("rex_kernel.cpp", "rex_kernel.h", "Makefile"):
+        bundled = bundled_native / filename
+        source = bundled if bundled.is_file() else repository_native / filename
+        if source.is_file():
+            entries[f"native/{filename}"] = source
+
     digest = hashlib.sha256()
-    for path in sorted(source_files):
-        try:
-            relative = path.relative_to(repository_root)
-        except ValueError:
-            relative = Path("package") / path.relative_to(package_root)
-        digest.update(relative.as_posix().encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
+    for logical_path, source_path in sorted(entries.items()):
+        digest.update(logical_path.encode("utf-8"))
+        digest.update(b"\\0")
+        digest.update(source_path.read_bytes())
+        digest.update(b"\\0")
     return f"sha256:{digest.hexdigest()}"
 
 

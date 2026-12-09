@@ -8,8 +8,10 @@ installed engine contract as JSON. The schema version is
 The manifest is generated from the installed Python registry and the loaded
 native kernel, not copied from a static hand-maintained catalogue. Its
 `source_revision` is a SHA-256 content fingerprint of the installed
-`gorith_rex` Python/TOML sources and the repository's native kernel source
-when present. When a native library is loaded, `binary_sha256` identifies the
+`gorith_rex` Python/TOML sources plus the native C++ source, public ABI
+header, and build recipe. The native source files are staged with the library
+for wheel builds so the fingerprint remains meaningful outside a source
+checkout. When a native library is loaded, `binary_sha256` identifies the
 actual library file. `package_version`, ABI version, and wire-format version
 are reported separately; they are not substitutes for the content identity.
 
