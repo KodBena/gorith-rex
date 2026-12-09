@@ -119,6 +119,9 @@ class _NodeCountAlgebra:
     def integer(self, value: int) -> int:
         return 1
 
+    def triangular_number(self, index: int) -> int:
+        return 1
+
     def dot_product(self, left: VectorExpression, right: VectorExpression) -> int:
         return 1 + len(left.components) + len(right.components)
 
@@ -188,6 +191,9 @@ class _ReferenceIntegerAlgebra:
 
     def integer(self, value: int) -> int:
         return value
+
+    def triangular_number(self, index: int) -> int:
+        return index * (index + 1) // 2
 
     def dot_product(self, left: VectorExpression, right: VectorExpression) -> int:
         return sum(c.value * right.value_at(c.axis) for c in left.components)
@@ -325,3 +331,11 @@ def test_triangular_number_is_a_named_exact_integer_expression() -> None:
         TriangularNumber(-1)
     with pytest.raises(ValueError, match="non-negative integer"):
         TriangularNumber(True)  # type: ignore[arg-type]
+
+
+
+def test_triangular_number_has_its_own_expression_algebra_case() -> None:
+    value = TriangularNumber(3)
+    assert fold_expression(value, _NodeCountAlgebra()) == 1
+    assert fold_expression(value, _ReferenceIntegerAlgebra()) == 6
+    assert expression_value(value) == 6

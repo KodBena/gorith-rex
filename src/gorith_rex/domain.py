@@ -381,6 +381,7 @@ class ExpressionAlgebra(Protocol[T]):
     """An interpretation of every constructor in the arithmetic syntax."""
 
     def integer(self, value: int) -> T: ...
+    def triangular_number(self, index: int) -> T: ...
     def dot_product(self, left: VectorExpression, right: VectorExpression) -> T: ...
     def vector_sum(self, vector: VectorExpression) -> T: ...
     def sum(self, terms: tuple[T, ...]) -> T: ...
@@ -412,7 +413,7 @@ def fold_expression(
     holds and records the ones computed here; it must be a pure function of the
     node for the given algebra.
     """
-    if isinstance(expression, (IntegerLiteral, TriangularNumber)):
+    if isinstance(expression, IntegerLiteral):
         return algebra.integer(expression.value)
     if memo is not None:
         recalled = memo.recall(expression)
@@ -429,6 +430,8 @@ def _fold_compound(
     algebra: ExpressionAlgebra[T],
     memo: ExpressionMemo[T] | None,
 ) -> T:
+    if isinstance(expression, TriangularNumber):
+        return algebra.triangular_number(expression.index)
     if isinstance(expression, DotProduct):
         return algebra.dot_product(expression.left, expression.right)
     if isinstance(expression, VectorSum):
@@ -477,6 +480,9 @@ def fold_vector_expression(
 class _IntegerAlgebra(ExpressionAlgebra[int]):
     def integer(self, value: int) -> int:
         return value
+
+    def triangular_number(self, index: int) -> int:
+        return index * (index + 1) // 2
 
     def dot_product(self, left: VectorExpression, right: VectorExpression) -> int:
         return sum(left_value * right_value for _, left_value, right_value in DotProduct(left, right).axis_pairs)

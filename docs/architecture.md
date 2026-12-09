@@ -14,13 +14,15 @@ repository's ADR-0000 and ADR-0012.
 ## Arithmetic syntax as an initial algebra
 
 The immutable `Expression` sum type is the syntax of the arithmetic language.
-Its constructors include integer literals, paired-vector dot products, vector
-sums, ordinary sums, differences, products, exact quotients, and powers. The
+Its constructors include integer literals, named triangular numbers, paired-vector
+dot products, vector sums, ordinary sums, differences, products, exact quotients,
+and powers. The
 constructors preserve structure rather than normalizing expressions to their
 integer denotation.
 
-`ExpressionAlgebra[T]` describes an interpretation of every constructor.
-`fold_expression` is its catamorphism: a caller supplies an algebra and the
+`ExpressionAlgebra[T]` describes an interpretation of every constructor,
+including a distinct triangular-number case rather than flattening that
+memorized expression into an integer-literal case. `fold_expression` is its catamorphism: a caller supplies an algebra and the
 same syntax can be interpreted as an exact integer, a node count, a rendering,
 or another derived view. `expression_value` is the exact-integer
 interpretation.
