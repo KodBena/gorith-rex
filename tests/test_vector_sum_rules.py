@@ -99,6 +99,16 @@ def test_odd_square_recognition_matches_permuted_first_odd_numbers() -> None:
     assert expression_value(scaled_application.after_expression) == 27
 
 
+def test_single_component_vector_sum_has_atomic_render_precedence() -> None:
+    singleton = VectorSum(Vector.from_values((1,)))
+    assert render(singleton) == "1"
+    assert render(Sum((Product(IntegerLiteral(2), IntegerLiteral(3)), singleton))) == "2 × 3 + 1"
+    assert render(Product(IntegerLiteral(2), singleton)) == "2 × 1"
+
+    multi_component = VectorSum(Vector.from_values((1, 2)))
+    assert render(Sum((IntegerLiteral(3), multi_component))) == "3 + (1 + 2)"
+
+
 def test_periodic_reduction_retains_partial_final_block_and_axis_partition() -> None:
     source = VectorSum(Vector.from_values((1, 2, 1, 2, 1)))
     candidates = applications(source, VectorSumPeriodicBlockReductionRule())

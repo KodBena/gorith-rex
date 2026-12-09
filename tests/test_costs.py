@@ -31,7 +31,7 @@ def test_cost_retains_decimal_exactness() -> None:
 
 
 def test_cost_profile_loads_all_primitive_and_rewrite_costs(cost_profile: CostProfile) -> None:
-    assert cost_profile.identity == "provisional-relative-effort-v2"
+    assert cost_profile.identity == "provisional-relative-effort-v3"
     assert {kind for kind, _ in cost_profile.primitive_costs} == set(PrimitiveKind)
     assert "gcd_extraction" in {rule_id for rule_id, _ in cost_profile.rewrite_costs}
 
@@ -78,7 +78,7 @@ def test_expression_cost_counts_the_exact_evaluation_tree(cost_profile: CostProf
 
 def test_default_cost_profile_is_available_without_a_repository_path() -> None:
     profile = load_default_cost_profile()
-    assert profile.identity == "provisional-relative-effort-v2"
+    assert profile.identity == "provisional-relative-effort-v3"
 
 
 def test_cost_model_can_distinguish_primitive_contexts() -> None:

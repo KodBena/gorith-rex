@@ -25,6 +25,7 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q
       - name: Run strict mypy
+        if: always()
         run: python -m mypy --strict
 
   native-sanitizers:
