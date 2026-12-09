@@ -29,7 +29,8 @@ jobs:
           make -C native install
           python -m pip wheel . --no-deps --wheel-dir dist
           python -m pip install --no-deps --target /tmp/rex-wheel-check dist/*.whl
-          PYTHONPATH=/tmp/rex-wheel-check python -c "from gorith_rex import discover_capabilities; m = discover_capabilities(); assert m.native.available and len(m.native.rule_ids) == 14"
+          source_revision="$(python -c 'from gorith_rex import discover_capabilities; print(discover_capabilities().source_revision)')"
+          PYTHONPATH=/tmp/rex-wheel-check SOURCE_REVISION="$source_revision" python -c "import os; from gorith_rex import discover_capabilities, verify_capability_manifest; m = discover_capabilities(); verify_capability_manifest(m); assert m.native.available and len(m.native.rule_ids) == 14; assert m.source_revision == os.environ['SOURCE_REVISION']"
       - name: Run test suite
         run: python -m pytest -q
       - name: Run strict mypy
