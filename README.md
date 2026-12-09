@@ -120,9 +120,10 @@ The opt-in `vector_sum_catalogue()` adds exact recognizers for scaled
 triangular-number and first-odd-number permutations, repeated periodic blocks
 with a truncated tail, and equal-value multiplicities represented as actual
 multiplicity `DotProduct` nodes with typed source-axis witnesses. The default
-catalogue remains the original ten rules. The native ABI v2 kernel registers
-all fourteen rules, and callers select any ordered subset by stable `RuleId`
-through `catalogue_for()`; the default membership is not silently expanded.
+catalogue remains the original ten rules. Runtime native availability is published by `discover_capabilities()` and
+checked against the built-in rule registry. Callers select any ordered subset
+by stable `RuleId` through `catalogue_for()`; the default membership is not
+silently expanded.
 The Python matcher contracts are authoritative, and every native derivation is
 replayed against them before it is accepted. See the [VectorSum section of the
 rewrite concordance](docs/rewrite-catalogue.md#vectorsum-human-recognition-rules)
