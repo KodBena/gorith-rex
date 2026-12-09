@@ -17,6 +17,7 @@ from .domain import (
     ExactQuotient,
     Expression,
     IntegerLiteral,
+    TriangularNumber,
     Power,
     Product,
     Sum,
@@ -295,7 +296,7 @@ def expression_cost(
     order followed by a left fold of additions.  Each primitive callback receives
     the axis identity and expression path at which the operation occurs.
     """
-    if isinstance(expression, IntegerLiteral):
+    if isinstance(expression, (IntegerLiteral, TriangularNumber)):
         return ZERO_COST
     if isinstance(expression, VectorSum):
         total = ZERO_COST

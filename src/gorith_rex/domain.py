@@ -226,6 +226,24 @@ class IntegerLiteral:
 
 
 @dataclass(frozen=True, slots=True)
+class TriangularNumber:
+    """The n-th triangular number, retained as a named memorized integer family."""
+
+    index: int
+
+    _value: int | None = _value_cache()
+
+    def __post_init__(self) -> None:
+        if type(self.index) is not int or self.index < 0:
+            raise ValueError("triangular-number index must be a non-negative integer")
+
+    @property
+    def value(self) -> int:
+        """Return T_n = n(n + 1)/2 exactly."""
+        return self.index * (self.index + 1) // 2
+
+
+@dataclass(frozen=True, slots=True)
 class DotProduct:
     """A scalar product retaining vector expressions and their paired axis identities."""
 
@@ -351,9 +369,11 @@ class Power:
 
 
 Expression: TypeAlias = (
-    IntegerLiteral | DotProduct | VectorSum | Sum | Difference | Product | ExactQuotient | Power
+    IntegerLiteral | TriangularNumber | DotProduct | VectorSum | Sum | Difference | Product | ExactQuotient | Power
 )
-EXPRESSION_TYPES = (IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)
+EXPRESSION_TYPES = (
+    IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
+)
 T = TypeVar("T")
 
 
@@ -392,7 +412,7 @@ def fold_expression(
     holds and records the ones computed here; it must be a pure function of the
     node for the given algebra.
     """
-    if isinstance(expression, IntegerLiteral):
+    if isinstance(expression, (IntegerLiteral, TriangularNumber)):
         return algebra.integer(expression.value)
     if memo is not None:
         recalled = memo.recall(expression)

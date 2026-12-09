@@ -18,6 +18,7 @@ from .domain import (
     ExactQuotient,
     Expression,
     IntegerLiteral,
+    TriangularNumber,
     Power,
     Product,
     Sum,
@@ -100,7 +101,7 @@ class EvaluationTask:
         if not isinstance(self.label, str) or not self.label.strip():
             raise ValueError("evaluation task requires a human-readable label")
         if not isinstance(self.problem, (
-            IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
+            IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
         )):
             raise TypeError("evaluation task problem must be an Expression")
 
@@ -171,7 +172,7 @@ class EvaluationPlan:
                 return add_task(node, "Resolve this paired-vector component")
             if isinstance(node, VectorSum):
                 return add_task(node, "Resolve this retained vector sum")
-            if isinstance(node, IntegerLiteral):
+            if isinstance(node, (IntegerLiteral, TriangularNumber)):
                 return EvaluationLiteral(node.value)
             if isinstance(node, Sum):
                 if multiplication_operand:

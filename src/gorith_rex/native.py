@@ -27,6 +27,7 @@ from .domain import (
     ExactQuotient,
     Expression,
     IntegerLiteral,
+    TriangularNumber,
     Power,
     Product,
     ShiftedVector,
@@ -235,7 +236,11 @@ def native_search(
         return None
     decimals, rewrite_prices, primitive_prices = prices
 
-    program = serialize_expression(expression)
+    try:
+        program = serialize_expression(expression)
+    except TypeError:
+        # The C++ ABI has no TriangularNumber node; Python remains authoritative.
+        return None
     outcome = _Outcome()
     status = kernel.rex_best_first(
         (ctypes.c_int64 * len(program))(*program), len(program),

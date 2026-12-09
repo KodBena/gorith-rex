@@ -12,6 +12,7 @@ from gorith_rex.domain import (
     Power,
     Product,
     Sum,
+    TriangularNumber,
     Vector,
     VectorExpression,
     fold_expression,
@@ -306,3 +307,21 @@ def test_dot_product_axis_pairs_follow_axis_identity_for_shifted_and_reordered_o
         (AxisId(1), 3, 16),
         (AxisId(2), 9, 11),
     )
+
+
+
+def test_triangular_number_is_a_named_exact_integer_expression() -> None:
+    from gorith_rex.expression import node_count, render
+
+    value = TriangularNumber(3)
+    assert value.value == 6
+    assert expression_value(value) == 6
+    assert render(value) == "T_3"
+    assert node_count(value) == 1
+    assert expression_value(Product(IntegerLiteral(-2), value)) == -12
+    assert expression_value(TriangularNumber(0)) == 0
+
+    with pytest.raises(ValueError, match="non-negative integer"):
+        TriangularNumber(-1)
+    with pytest.raises(ValueError, match="non-negative integer"):
+        TriangularNumber(True)  # type: ignore[arg-type]

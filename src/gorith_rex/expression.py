@@ -10,6 +10,7 @@ from .domain import (
     Expression,
     IntegerLiteral,
     LinearForm,
+    TriangularNumber,
     Power,
     Product,
     Sum,
@@ -51,7 +52,7 @@ def children(expression: Expression) -> tuple[Expression, ...]:
     DotProduct vectors are structured payloads, not scalar expression children;
     their axes and values are inspected by vector-aware rules and interpreters.
     """
-    if isinstance(expression, (IntegerLiteral, DotProduct, VectorSum)):
+    if isinstance(expression, (IntegerLiteral, TriangularNumber, DotProduct, VectorSum)):
         return ()
     if isinstance(expression, Sum):
         return expression.terms
@@ -91,7 +92,7 @@ def replace_at_path(
     replacement: Expression,
 ) -> Expression:
     """Return a copy with exactly one scalar-expression subtree replaced (copy-on-write)."""
-    if not isinstance(replacement, (IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)):
+    if not isinstance(replacement, (IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)):
         raise TypeError("replacement must be an Expression")
     _validate_path(path)
     if not path:
@@ -160,6 +161,8 @@ def render(expression: Expression) -> str:
     """Render a compact, structurally faithful arithmetic expression."""
     if isinstance(expression, IntegerLiteral):
         return str(expression.value)
+    if isinstance(expression, TriangularNumber):
+        return f"T_{expression.index}"
     if isinstance(expression, DotProduct):
         left_vector, right_vector = expression.aligned_vectors
         return f"{render_vector(left_vector)} · {render_vector(right_vector)}"
