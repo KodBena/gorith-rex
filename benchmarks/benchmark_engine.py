@@ -1,18 +1,20 @@
-"""End-to-end Python/native optimizer benchmark with exact-result parity checks.
+"""Python/native optimizer benchmark with exact-result parity checks.
 
 Run after building the ABI-v2 kernel with:
     make -C native
     python benchmarks/benchmark_engine.py --repeat 3
 
-Timings include Python validation, wire serialization, native invocation, and
-Python replay of the native derivation. They are intentionally not matcher-only
-microbenchmarks.
+The public-API timing is end-to-end. A separate direct C ABI timing reuses
+pre-marshalled input buffers and excludes Python validation, serialization,
+and derivation replay; it includes the C++ parser/search and fixed ABI call.
 """
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 from dataclasses import dataclass
+from decimal import Decimal
 from statistics import median
 from time import perf_counter
 from typing import Callable, TypeVar
@@ -34,7 +36,17 @@ from gorith_rex import (
     load_default_cost_profile,
 )
 from gorith_rex.best_first import optimize_best_first
+from gorith_rex.costs import CostProfile
 from gorith_rex.domain import Expression
+from gorith_rex.native import (
+    NativeRefusal,
+    _Outcome,
+    _scaled_prices,
+    inspect_native_kernel,
+    load_native_library,
+    serialize_expression,
+)
+from gorith_rex.optimizer import OptimizationResult, SearchLimits
 from gorith_rex.rules import RULE_DEFINITIONS
 
 
@@ -43,6 +55,96 @@ class Workload:
     name: str
     expression: Expression
     axes: int
+
+
+@dataclass(frozen=True, slots=True)
+class _KernelInvocation:
+    """Pre-marshalled native request; timing excludes Python validation/serialization/replay."""
+
+    invoke: Callable[[], int]
+    outcome: _Outcome
+    decimals: int
+    rule_ids: tuple[str, ...]
+
+
+def _prepare_kernel_invocation(
+    expression: Expression,
+    catalogue,
+    costs: CostProfile,
+    limits: SearchLimits,
+) -> _KernelInvocation:
+    """Prepare a direct C ABI call using the same stable IDs and exact prices as execute()."""
+    library = load_native_library()
+    if library is None:
+        raise RuntimeError("no compatible ABI-v2 native kernel was loaded")
+    info = inspect_native_kernel(library)
+    if info is None:
+        raise RuntimeError("loaded native kernel did not report compatible runtime metadata")
+
+    rule_ids = tuple(rule.rule_id for rule in catalogue.rules)
+    scaled = _scaled_prices(costs, rule_ids, info.max_price_decimals)
+    if isinstance(scaled, NativeRefusal):
+        raise RuntimeError(f"benchmark cost profile was refused: {scaled}")
+    decimals, rewrite_prices, primitive_prices = scaled
+
+    program = serialize_expression(expression)
+    encoded_ids = tuple(rule_id.encode("ascii") for rule_id in rule_ids)
+    rule_buffer = (ctypes.c_char_p * max(1, len(encoded_ids)))()
+    for index, rule_id in enumerate(encoded_ids):
+        rule_buffer[index] = rule_id
+    rewrite_buffer = (ctypes.c_int64 * max(1, len(rewrite_prices)))()
+    for index, price in enumerate(rewrite_prices):
+        rewrite_buffer[index] = price
+    primitive_buffer = (ctypes.c_int64 * len(primitive_prices))(*primitive_prices)
+    program_buffer = (ctypes.c_int64 * len(program))(*program)
+    outcome = _Outcome()
+
+    def invoke() -> int:
+        return int(library.rex_best_first(
+            program_buffer, len(program),
+            rule_buffer, len(rule_ids),
+            rewrite_buffer, primitive_buffer,
+            limits.max_expansions, limits.max_rewrites,
+            limits.max_expression_nodes, limits.max_applications,
+            ctypes.byref(outcome),
+        ))
+
+    return _KernelInvocation(invoke, outcome, decimals, rule_ids)
+
+
+def _assert_kernel_invocation_matches(
+    invocation: _KernelInvocation,
+    result: OptimizationResult,
+) -> None:
+    """Check that the isolated call served the same derivation as the public API call."""
+    outcome = invocation.outcome
+    if outcome.status != 0:
+        raise AssertionError(f"isolated native kernel returned status {outcome.status}")
+    if outcome.stop_reason not in (0, 1, 2):
+        raise AssertionError(f"isolated native kernel returned stop reason {outcome.stop_reason}")
+    stop_reasons = ("complete", "expansion_limit", "application_limit")
+    if stop_reasons[outcome.stop_reason] != result.stop_reason.value:
+        raise AssertionError("isolated native stop reason differs from the public API result")
+    if outcome.expanded != result.expanded_states:
+        raise AssertionError("isolated native expanded-state counter differs")
+    if outcome.generated != result.generated_applications:
+        raise AssertionError("isolated native generated-application counter differs")
+    if outcome.step_count != len(result.plan.steps):
+        raise AssertionError("isolated native rewrite count differs")
+    if Decimal(outcome.baseline_total).scaleb(-invocation.decimals) != result.baseline_cost.amount:
+        raise AssertionError("isolated native baseline cost differs")
+    if Decimal(outcome.best_total).scaleb(-invocation.decimals) != result.plan.total_cost.amount:
+        raise AssertionError("isolated native total cost differs")
+    for index, step in enumerate(result.plan.steps):
+        rule_index = outcome.step_rule[index]
+        path_len = outcome.step_path_len[index]
+        if rule_index < 0 or rule_index >= len(invocation.rule_ids) or path_len < 0:
+            raise AssertionError(f"isolated native step {index} has invalid rule/path metadata")
+        if invocation.rule_ids[rule_index] != step.application.rule_id:
+            raise AssertionError(f"isolated native step {index} has a different rule ID")
+        path = tuple(outcome.step_path[index][offset] for offset in range(path_len))
+        if path != step.application.path:
+            raise AssertionError(f"isolated native step {index} has a different expression path")
 
 
 def _workloads() -> tuple[Workload, ...]:
@@ -183,6 +285,14 @@ def run(repeat: int) -> list[dict[str, object]]:
         native_ms, native_receipt = _measure(run_native, repeat)
         _assert_same(native_receipt.result, python_result)
 
+        kernel_invocation = _prepare_kernel_invocation(
+            workload.expression, catalogue, costs, limits,
+        )
+        kernel_ms, kernel_status = _measure(kernel_invocation.invoke, repeat)
+        if kernel_status != 0:
+            raise AssertionError(f"isolated native kernel returned status {kernel_status}")
+        _assert_kernel_invocation_matches(kernel_invocation, native_receipt.result)
+
         rows.append({
             "workload": workload.name,
             "axes": workload.axes,
@@ -191,6 +301,7 @@ def run(repeat: int) -> list[dict[str, object]]:
             "native_max_axes": native_max_axes,
             "python_end_to_end_median_ms": round(python_ms, 3),
             "native_end_to_end_median_ms": round(native_ms, 3),
+            "native_kernel_plus_fixed_abi_median_ms": round(kernel_ms, 3),
             "python_over_native_speedup": round(python_ms / native_ms, 3) if native_ms else None,
             "backend": native_receipt.backend.value,
             "stop_reason": native_receipt.result.stop_reason.value,
