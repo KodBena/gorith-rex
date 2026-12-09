@@ -15,13 +15,12 @@ import json
 from dataclasses import dataclass
 from statistics import median
 from time import perf_counter
-from typing import Callable
+from typing import Callable, TypeVar
 
 from gorith_rex import (
     ExecutionBackend,
     ExecutionPreference,
     LinearForm,
-    RuleId,
     SearchLimits,
     Vector,
     VectorSum,
@@ -30,6 +29,7 @@ from gorith_rex import (
     discover_capabilities,
     expression_from_linear_form,
     execute,
+    expression_value,
     load_default_cost_profile,
 )
 from gorith_rex.best_first import optimize_best_first
@@ -94,16 +94,21 @@ def _assert_same(native, python) -> None:  # type: ignore[no-untyped-def]
         raise AssertionError("Python/native generated-application counters differ")
 
 
+ResultT = TypeVar("ResultT")
+
+
 def _measure(
-    operation: Callable[[], object],
+    operation: Callable[[], ResultT],
     repeat: int,
-) -> tuple[float, object]:
+) -> tuple[float, ResultT]:
     durations: list[float] = []
-    last_result: object | None = None
+    last_result: ResultT | None = None
     for _ in range(repeat):
         start = perf_counter()
         last_result = operation()
         durations.append((perf_counter() - start) * 1000)
+    if last_result is None:
+        raise ValueError("benchmark repeat count must be positive")
     return median(durations), last_result
 
 
@@ -123,13 +128,8 @@ def run(repeat: int) -> list[dict[str, object]]:
 
     rows: list[dict[str, object]] = []
     for workload in _workloads():
-        python_result_holder: list[object] = []
-        native_result_holder: list[object] = []
-
         def run_python():
-            result = optimize_best_first(workload.expression, catalogue, costs, limits)
-            python_result_holder.append(result)
-            return result
+            return optimize_best_first(workload.expression, catalogue, costs, limits)
 
         def run_native():
             receipt = execute(
@@ -141,13 +141,10 @@ def run(repeat: int) -> list[dict[str, object]]:
             )
             if receipt.backend is not ExecutionBackend.NATIVE:
                 raise AssertionError("NATIVE_REQUIRED request was not served natively")
-            native_result_holder.append(receipt)
             return receipt
 
         python_ms, python_result = _measure(run_python, repeat)
         native_ms, native_receipt = _measure(run_native, repeat)
-        if not hasattr(native_receipt, "result"):
-            raise AssertionError("native execution did not return an execution receipt")
         _assert_same(native_receipt.result, python_result)
 
         rows.append({
@@ -163,9 +160,8 @@ def run(repeat: int) -> list[dict[str, object]]:
             "generated_applications": native_receipt.result.generated_applications,
             "rewrite_count": len(native_receipt.result.plan.steps),
             "value_preserved": (
-                workload.expression.value == native_receipt.result.plan.result.value
-                if isinstance(workload.expression, VectorSum)
-                else True
+                expression_value(workload.expression)
+                == expression_value(native_receipt.result.plan.result)
             ),
         })
     return rows
