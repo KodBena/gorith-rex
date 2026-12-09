@@ -14,17 +14,12 @@ from gorith_rex import (
     RuleId,
     catalogue_for,
     discover_capabilities,
-    default_catalogue,
-    vector_sum_catalogue,
 )
 
 manifest = discover_capabilities()
 public_manifest = manifest.to_dict()  # JSON serializable, schema_version = 1
 
-# Preserve the compatibility catalogue unless the application explicitly opts in.
-catalogue = default_catalogue().extend(*vector_sum_catalogue().rules)
-
-# Or select any registered subset/order by its stable public IDs.
+# Select any registered subset/order by its stable public IDs.
 catalogue = catalogue_for((
     RuleId("ones_vector_reduction"),
     RuleId("vector_sum_triangular_recognition"),

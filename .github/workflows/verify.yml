@@ -20,6 +20,8 @@ jobs:
           python-version: "3.14"
       - name: Install package and verification tools
         run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+      - name: Verify the public ABI header as C11
+        run: make -C native header-check
       - name: Build native kernel
         run: make -C native
       - name: Stage native package data and verify an installed wheel

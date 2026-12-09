@@ -45,7 +45,8 @@ The loaded kernel reports:
 - Signed integer width and maximum exact decimal places for scaled prices.
 
 The public C-compatible declarations and the `RexOutcome` layout are defined
-in [`native/rex_kernel.h`](../native/rex_kernel.h); the Python `ctypes`
+in [`native/rex_kernel.h`](../native/rex_kernel.h), which CI also compiles
+as C11; the Python `ctypes`
 structure is checked against this versioned boundary by the native differential
 tests. ABI v2 supports wire format v2. Wire token 9 represents
 `TriangularNumber(index)`; native rule requests carry a list of selected
