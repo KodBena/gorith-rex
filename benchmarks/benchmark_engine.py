@@ -46,7 +46,7 @@ from gorith_rex.native import (
     load_native_library,
     serialize_expression,
 )
-from gorith_rex.optimizer import OptimizationResult, SearchLimits
+from gorith_rex.optimizer import OptimizationResult
 from gorith_rex.rules import RULE_DEFINITIONS
 from gorith_rex.rules.api import RewriteCatalogue
 
