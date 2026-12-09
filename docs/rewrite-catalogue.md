@@ -10,10 +10,14 @@ implemented only when it has a precise domain, integral preconditions, a
 registered implementation, and tests. The code and tests—not this summary or
 the consult—are authoritative for executable behaviour.
 
-**Status vocabulary:** **Implemented** means the rule is present in the built-in
-catalogue returned by `default_catalogue()`; **Candidate** means it is not
-implemented. Candidate descriptions are research directions, not endorsements
-or proofs.
+**Status vocabulary:** **Implemented (default)** means the rule is registered
+in `default_catalogue()`; **Implemented (opt-in)** means it is registered in
+a separately named built-in catalogue and must be composed deliberately;
+**Candidate** means no executable implementation is registered. Candidate
+descriptions are research directions, not endorsements or proofs. The default
+catalogue is a compatibility boundary for the native accelerator; opt-in
+catalogues are Python-search extensions unless the native ABI is explicitly
+extended and differentially verified.
 
 ## Original catalogue
 
@@ -305,6 +309,124 @@ opposite vector. This is a separate algebraic rule whose witness records the
 affected vector side, offset, and axes. Keeping it explicit preserves the
 option to price the distribution as one operation or to inspect its axis-level
 effects later.
+
+
+
+## VectorSum human-recognition rules
+
+These rules operate on a `VectorSum`: an exact integer sum whose components
+retain stable source-axis identities. The arithmetic denotation is
+commutative, but the original vector order and axes remain useful evidence.
+The rules below distinguish three different recognition strategies instead of
+hiding all of them under a generic "sort and simplify" operation.
+
+The four rules are available through the opt-in `vector_sum_catalogue()`.
+Compose them deliberately with the default catalogue:
+
+```python
+from gorith_rex import default_catalogue
+from gorith_rex.rules import vector_sum_catalogue
+
+catalogue = default_catalogue().extend(*vector_sum_catalogue().rules)
+```
+
+This separation is intentional. The C++ native kernel currently mirrors only
+the ten-rule default catalogue. A catalogue extended with these rules is
+declined by `native_search` and evaluated by the Python strategy through
+`optimize_native`; no native support is claimed.
+
+### Scaled triangular-number recognition
+
+**Implemented (opt-in)** · `vector_sum_triangular_recognition`
+
+Recognize any permutation of
+`k, 2k, ..., nk` as `k × T_n`, for non-zero integer `k` and `n >= 3`.
+The matching is by value, not source position: `[2, 1, 3]` is recognized as
+`T_3`, just as `[1, 2, 3]` is. Negative common scales are also exact.
+The typed witness retains the original axis/value pairs, the canonical
+axis-order that corresponds to `k, 2k, ..., nk`, the scale, and any source
+affine offset. This makes the permutation explicit rather than silently
+reordering or erasing its provenance.
+
+The expression language now includes `TriangularNumber(n)`, rendered
+`T_n`, with the exact denotation `n(n+1)/2`. This is a named arithmetic
+family, not a floating-point approximation or an opaque shortcut. Its
+memorized recognition is priced as a rewrite; the provisional default cost
+for that opt-in rule is configurable like the other rewrite costs.
+
+### First-odd-number square recognition
+
+**Implemented (opt-in)** · `vector_sum_odd_square_recognition`
+
+Recognize any permutation of the first `n` odd integers, optionally scaled
+by a non-zero integer `k`, as `k × n²`:
+`1 + 3 + 5 + ... + (2n-1) = n²`. This covers a second common memorized
+series family. The witness records the exact source axes and the canonical
+odd-number order. The result uses the existing `Power` expression node;
+there is no special-case square value type.
+
+### Periodic block and truncated-tail reduction
+
+**Implemented (opt-in)** · `vector_sum_periodic_block_reduction`
+
+Find the shortest non-constant source-order period of length at least two
+that repeats at least twice, with a final incomplete prefix permitted. For
+example, `[1, 2, 1, 2, 1]` becomes
+`2 × (1 + 2) + 1`. The period is deliberately sequence-sensitive; unlike
+triangular recognition, this rule does not treat an arbitrary permutation as
+a repeated block. Its witness records the complete source sequence, shortest
+period, repeat count, tail length, axes, and source offset.
+
+### Multiplicity coalescing
+
+**Implemented (opt-in)** · `vector_sum_multiplicity_coalescing`
+
+Group equal component values by frequency, independently of their positions.
+For example, `[1, 2, 1, 2, 1]` becomes `3 + 2 × 2`. This is different from
+periodic-block reduction: it intentionally forgets order in the resulting
+arithmetic expression, while its typed witness preserves the exact
+value-to-axis partition. It is useful when repeated values are visually
+distributed rather than adjacent.
+
+### Recognition boundary and further candidates
+
+A separate permutation/sort rewrite is not implemented or needed for these
+cases. The triangular and odd-square recognizers match the complete value set
+directly and attach the canonical axis permutation to their witnesses.
+Emitting an intermediate sorted vector would add a search edge and another
+presentation step without adding mathematical information. Periodic
+recognition, by contrast, must preserve source order, so its matcher is
+separate.
+
+The current domain is exact integer arithmetic: `VectorSum` components are
+integers, not symbolic variables. Therefore a numeric prefix can be recognized
+and a numeric tail retained, but a sequence such as
+`1 + 2 + 1 + 2 + 1 + b + c + d` cannot yet carry symbolic `b`, `c`, and
+`d` as vector components. Adding symbolic arithmetic would require an
+explicit typed symbolic domain and corresponding interpretation, cost, and
+rewrite contracts; silently treating unknown symbols as integers would be
+dishonest.
+
+Additional research candidates, not current implementations:
+
+- **Arithmetic-progression recognition.** Reduce a full progression
+  `a, a+d, ..., a+(n-1)d` to an endpoint-average or triangular-number
+  expression. Exact divisibility and sign handling must be explicit.
+- **Binomial-basis / hockey-stick recognition.** Recognize consecutive
+  binomial coefficients and their exact telescoping identities. This could
+  generalize the triangular case but needs a bounded binomial-basis matcher.
+- **Sums of squares and higher powers.** Recognize `1² + ... + n²`,
+  `1³ + ... + n³`, and other Faulhaber families only when the complete
+  index pattern is proven, not inferred from a short coincidental prefix.
+- **Geometric and figurate-number families.** Recognize exact geometric
+  blocks, tetrahedral numbers, and other named finite series when a stable
+  typed expression or a precise expansion into existing nodes makes the
+  human-recognizable result explicit.
+
+These are candidate identities, not claims that the current optimizer
+recognizes them. Each should be implemented only with a precise finite
+matcher, a typed witness, counterexample tests, exact value preservation,
+and a cost that can be calibrated separately from arithmetic execution.
 
 ## Cost and calibration notes
 

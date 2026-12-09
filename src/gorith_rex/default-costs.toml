@@ -1,5 +1,5 @@
 schema_version = 1
-identity = "provisional-relative-effort-v2"
+identity = "provisional-relative-effort-v3"
 
 # These are deliberately provisional comparison weights, not measured user data.
 # They price one rewrite application. Structural witnesses retain per-axis counts
@@ -15,6 +15,10 @@ unit_coefficient_extraction = 0.5
 ones_vector_reduction = 0.25
 constant_coefficient_block_split = 0.8
 uniform_vector_offset_distribution = 0.7
+vector_sum_triangular_recognition = 0.25
+vector_sum_odd_square_recognition = 0.25
+vector_sum_periodic_block_reduction = 0.45
+vector_sum_multiplicity_coalescing = 0.40
 
 [primitive]
 addition = 1.0

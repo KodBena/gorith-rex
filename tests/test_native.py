@@ -292,3 +292,14 @@ def test_native_search_mirrors_python_on_hand_built_expressions(
         native_search(expression, default_catalogue(), cost_profile, limits, library=native_library),
         optimize_best_first(expression, default_catalogue(), cost_profile, limits),
     )
+
+
+
+def test_native_search_declines_the_opt_in_vector_sum_catalogue(
+    native_library: ctypes.CDLL, cost_profile: CostProfile,
+) -> None:
+    from gorith_rex.rules import vector_sum_catalogue
+
+    expression = VectorSum(Vector.from_values((2, 1, 3)))
+    catalogue = default_catalogue().extend(*vector_sum_catalogue().rules)
+    assert native_search(expression, catalogue, cost_profile, library=native_library) is None

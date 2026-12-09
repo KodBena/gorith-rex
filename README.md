@@ -94,6 +94,17 @@ extraction, ones-vector reduction, uniform vector-offset distribution, and
 constant-coefficient block splitting. Other rules in `consult.md` remain
 candidates until implemented and tested.
 
+## Optional VectorSum recognitions
+
+The opt-in `vector_sum_catalogue()` adds exact recognizers for scaled
+triangular-number and first-odd-number permutations, repeated periodic blocks
+with a truncated tail, and equal-value multiplicities. Compose it with
+`default_catalogue().extend(*vector_sum_catalogue().rules)`; the standard
+ten-rule default and its native C++ acceleration remain unchanged. The native
+kernel declines the extended catalogue and `optimize_native` uses Python.
+See the [VectorSum section of the rewrite concordance](docs/rewrite-catalogue.md#vectorsum-human-recognition)
+for identities, preconditions, limitations, and further candidates.
+
 ## Costs and search
 
 The default optimizer, `optimize`, uses bounded Dijkstra search. Its current

@@ -12,6 +12,10 @@ from .offset_distribution import UniformVectorOffsetDistributionRule
 from .radix import RadixDigitTransposeRule
 from .transposition import LocalFactorTranspositionRule
 from .unit_extraction import UnitCoefficientExtractionRule
+from .vector_sum_multiplicity import VectorSumMultiplicityCoalescingRule
+from .vector_sum_odd_square import VectorSumOddSquareRecognitionRule
+from .vector_sum_periodic import VectorSumPeriodicBlockReductionRule
+from .vector_sum_triangular import VectorSumTriangularRecognitionRule
 
 
 def default_catalogue() -> RewriteCatalogue:
@@ -27,4 +31,19 @@ def default_catalogue() -> RewriteCatalogue:
         OnesVectorReductionRule(),
         UniformVectorOffsetDistributionRule(),
         ConstantCoefficientBlockSplitRule(),
+    ))
+
+
+
+def vector_sum_catalogue() -> RewriteCatalogue:
+    """Construct opt-in human-recognition rewrites for explicit VectorSum nodes.
+
+    This catalogue is intentionally separate from default_catalogue(): the
+    native ABI currently mirrors only the default ten-rule catalogue.
+    """
+    return RewriteCatalogue((
+        VectorSumTriangularRecognitionRule(),
+        VectorSumOddSquareRecognitionRule(),
+        VectorSumPeriodicBlockReductionRule(),
+        VectorSumMultiplicityCoalescingRule(),
     ))

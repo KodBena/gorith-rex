@@ -381,9 +381,12 @@ optimality but cannot return an invalid plan.
 Scope. The kernel serves the default catalogue and a flat `CostProfile` (one
 price per rule and per primitive kind), with exact integer arithmetic: prices
 with at most nine decimals, values within 64 bits. Anything else, including a
-custom catalogue, any other `CostModel`, or overflow, makes `native_search`
-return `None` and `optimize_native` use Python. Prices are scaled to integers, so
-sums and ties are exactly those of the `Decimal` arithmetic.
+custom catalogue, any other `CostModel`, or an expression node absent from
+the native wire algebra, makes `native_search` return `None` and
+`optimize_native` use Python. In particular, the opt-in `vector_sum_catalogue()`
+is Python-only until the C++ ABI and differential suite are deliberately
+extended. Prices are scaled to integers, so sums and ties are exactly those of
+the `Decimal` arithmetic.
 
 Equivalence is the contract. For every input the kernel serves, the plan, the
 counters, and the stop reason are identical to `optimize_best_first`, including the
