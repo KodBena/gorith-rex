@@ -30,6 +30,8 @@ from gorith_rex.expression import expression_from_linear_form
 from gorith_rex.native import (
     ExecutionBackend,
     ExecutionPreference,
+    NativeDeclineReason,
+    NativeExecutionRefused,
     NativeKernelMismatch,
     OptimizationStrategy,
     execute,
@@ -178,8 +180,26 @@ def test_native_refusals_are_explicit_and_partial_catalogues_are_supported(
     python_subset = optimize_best_first(expression, subset, cost_profile)
     _assert_same_search(native_subset, python_subset)
 
-    fallback = optimize_native(expression, default_catalogue(), OperandAwareModel())
-    assert fallback.plan == optimize_best_first(expression, default_catalogue(), OperandAwareModel()).plan
+    with patch("gorith_rex.native.load_native_library", return_value=native_library):
+        receipt = execute(
+            expression,
+            default_catalogue(),
+            OperandAwareModel(),
+            preference=ExecutionPreference.PREFER_NATIVE,
+        )
+        with pytest.raises(NativeExecutionRefused) as refused:
+            execute(
+                expression,
+                default_catalogue(),
+                OperandAwareModel(),
+                preference=ExecutionPreference.NATIVE_REQUIRED,
+            )
+    assert receipt.backend is ExecutionBackend.PYTHON
+    assert receipt.native_refusal is not None
+    assert receipt.native_refusal.reason is NativeDeclineReason.COST_MODEL_UNSUPPORTED
+    assert refused.value.refusal.reason is NativeDeclineReason.COST_MODEL_UNSUPPORTED
+    with pytest.raises(NativeExecutionRefused):
+        optimize_native(expression, default_catalogue(), OperandAwareModel())
 
 
 def test_values_beyond_the_kernels_integers_fall_back_to_python(
@@ -188,8 +208,26 @@ def test_values_beyond_the_kernels_integers_fall_back_to_python(
     huge = _expression(((10**18, 10**18), (2 * 10**18, 3)))
     limits = SearchLimits(max_rewrites=1, max_expansions=50)
     assert native_search(huge, default_catalogue(), cost_profile, limits, library=native_library) is None
-    result = optimize_native(huge, default_catalogue(), cost_profile, limits)
-    assert result.plan == optimize_best_first(huge, default_catalogue(), cost_profile, limits).plan
+    with patch("gorith_rex.native.load_native_library", return_value=native_library):
+        receipt = execute(
+            huge,
+            default_catalogue(),
+            cost_profile,
+            limits=limits,
+            preference=ExecutionPreference.PREFER_NATIVE,
+        )
+        with pytest.raises(NativeExecutionRefused) as refused:
+            execute(
+                huge,
+                default_catalogue(),
+                cost_profile,
+                limits=limits,
+                preference=ExecutionPreference.NATIVE_REQUIRED,
+            )
+    assert receipt.backend is ExecutionBackend.PYTHON
+    assert receipt.native_refusal is not None
+    assert receipt.native_refusal.reason is NativeDeclineReason.INTEGER_RANGE
+    assert refused.value.refusal.reason is NativeDeclineReason.INTEGER_RANGE
 
 
 def test_without_a_library_optimize_native_is_python_best_first(
@@ -201,8 +239,19 @@ def test_without_a_library_optimize_native_is_python_best_first(
     monkeypatch.setattr(native_module, "load_native_library", lambda *_args, **_kwargs: None)
     expression = _expression(REAL_FORMS[0])
     assert native_search(expression, default_catalogue(), cost_profile) is None
-    result = optimize_native(expression, default_catalogue(), cost_profile)
-    assert result.plan == optimize_best_first(expression, default_catalogue(), cost_profile).plan
+    with pytest.raises(NativeExecutionRefused) as refused:
+        optimize_native(expression, default_catalogue(), cost_profile)
+    assert refused.value.refusal.reason is NativeDeclineReason.LIBRARY_UNAVAILABLE
+    receipt = execute(
+        expression,
+        default_catalogue(),
+        cost_profile,
+        preference=ExecutionPreference.PREFER_NATIVE,
+    )
+    assert receipt.backend is ExecutionBackend.PYTHON
+    assert receipt.native_refusal is not None
+    assert receipt.native_refusal.reason is NativeDeclineReason.LIBRARY_UNAVAILABLE
+    assert receipt.result.plan == optimize_best_first(expression, default_catalogue(), cost_profile).plan
 
 
 class _ScriptedFunction:

@@ -704,11 +704,11 @@ def optimize_native(
     limits: SearchLimits = SearchLimits(),
     evaluation_planner: EvaluationPlanner = default_evaluation_planner,
 ) -> OptimizationResult:
-    """Legacy convenience adapter; use execute when backend provenance is required."""
+    """Run natively or raise a typed refusal; use execute for explicit fallback policy."""
     attempt = attempt_native_search(expression, catalogue, cost_model, limits, evaluation_planner)
     if isinstance(attempt, NativeServed):
         return attempt.result
-    return optimize_best_first(expression, catalogue, cost_model, limits, evaluation_planner)
+    raise NativeExecutionRefused(attempt)
 
 
 def execute(
