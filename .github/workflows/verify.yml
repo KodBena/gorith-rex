@@ -27,6 +27,8 @@ jobs:
       - name: Run strict mypy
         if: always()
         run: python -m mypy --strict
+      - name: End-to-end Python/native benchmark
+        run: python benchmarks/benchmark_engine.py --repeat 3
 
   native-sanitizers:
     runs-on: ubuntu-latest
