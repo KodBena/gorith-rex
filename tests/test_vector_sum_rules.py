@@ -69,7 +69,8 @@ def test_scaled_triangular_recognition_supports_negative_scale_and_shifted_sourc
     shifted = VectorSum(ShiftedVector(Vector.from_values((-2, -1, 0)), 3))
     shifted_application = applications(shifted, VectorSumTriangularRecognitionRule())[0]
     assert render(shifted_application.after_expression) == "T_3"
-    assert shifted_application.witness.source_offset == 3  # type: ignore[union-attr]
+    assert isinstance(shifted_application.witness, VectorSumTriangularWitness)
+    assert shifted_application.witness.source_offset == 3
 
 
 @pytest.mark.parametrize("values", [

@@ -16,6 +16,7 @@ from gorith_rex.domain import (
     ExactQuotient,
     IntegerLiteral,
     LinearForm,
+    TriangularNumber,
     Power,
     Product,
     ShiftedVector,
@@ -303,3 +304,12 @@ def test_native_search_declines_the_opt_in_vector_sum_catalogue(
     expression = VectorSum(Vector.from_values((2, 1, 3)))
     catalogue = default_catalogue().extend(*vector_sum_catalogue().rules)
     assert native_search(expression, catalogue, cost_profile, library=native_library) is None
+
+
+
+def test_native_search_declines_triangular_number_expression(
+    native_library: ctypes.CDLL, cost_profile: CostProfile,
+) -> None:
+    assert native_search(
+        TriangularNumber(3), default_catalogue(), cost_profile, library=native_library,
+    ) is None

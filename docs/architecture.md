@@ -22,9 +22,10 @@ integer denotation.
 
 `ExpressionAlgebra[T]` describes an interpretation of every constructor,
 including a distinct triangular-number case rather than flattening that
-memorized expression into an integer-literal case. `fold_expression` is its catamorphism: a caller supplies an algebra and the
-same syntax can be interpreted as an exact integer, a node count, a rendering,
-or another derived view. `expression_value` is the exact-integer
+memorized expression into an integer-literal case. `fold_expression` is its
+catamorphism: a caller supplies an algebra and the same syntax can be
+interpreted as an exact integer, a node count, a rendering, or another derived
+view. `expression_value` is the exact-integer
 interpretation.
 
 `fold_expression` accepts an optional `ExpressionMemo` that recalls and

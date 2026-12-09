@@ -102,7 +102,7 @@ with a truncated tail, and equal-value multiplicities. Compose it with
 `default_catalogue().extend(*vector_sum_catalogue().rules)`; the standard
 ten-rule default and its native C++ acceleration remain unchanged. The native
 kernel declines the extended catalogue and `optimize_native` uses Python.
-See the [VectorSum section of the rewrite concordance](docs/rewrite-catalogue.md#vectorsum-human-recognition)
+See the [VectorSum section of the rewrite concordance](docs/rewrite-catalogue.md#vectorsum-human-recognition-rules)
 for identities, preconditions, limitations, and further candidates.
 
 ## Costs and search

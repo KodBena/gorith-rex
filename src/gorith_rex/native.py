@@ -156,6 +156,8 @@ def serialize_expression(expression: Expression) -> list[int]:
     def visit(node: Expression) -> None:
         if isinstance(node, IntegerLiteral):
             out.extend((1, node.value))
+        elif isinstance(node, TriangularNumber):
+            raise TypeError("TriangularNumber is not represented in the native wire algebra")
         elif isinstance(node, DotProduct):
             out.append(2)
             _serialize_vector(node.left, out)
