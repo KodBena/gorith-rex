@@ -45,7 +45,7 @@ class RadixDigitTransposeRule:
                         coefficient_digits.append(remaining % base)
                         remaining //= base
                     digits_by_axis[axis] = tuple(coefficient_digits)
-                    max_positions = max(max_positions, len(digits))
+                    max_positions = max(max_positions, len(coefficient_digits))
                 if max_positions <= 1:
                     continue
                 vector_blocks: list[Expression] = []

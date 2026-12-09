@@ -7,7 +7,7 @@ an integer, a cost, a rendering, or another derived view.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, TypeAlias, TypeVar
+from typing import Protocol, TypeAlias, TypeVar, cast
 
 
 def _value_cache() -> int | None:
@@ -505,7 +505,9 @@ class _IntegerAlgebra(ExpressionAlgebra[int]):
         return numerator // denominator
 
     def power(self, base: int, exponent: int) -> int:
-        return base ** exponent
+        # Power nodes validate non-negative integer exponents; the builtin
+        # operation is therefore an exact int even on stubs with a broad return.
+        return cast(int, base ** exponent)
 
 
 def _require_expressions(values: tuple[object, ...]) -> None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol, TypeAlias
+from typing import Protocol, TypeAlias, cast
 
 from .domain import (
     Difference,
@@ -289,7 +289,7 @@ def _evaluate_node(node: EvaluationNode, values: dict[str, int]) -> int:
             raise TypeError("power evaluation is missing its exponent")
         if node.exponent == 0 and base == 0:
             raise ValueError("zero to the zero power is not defined")
-        return base ** node.exponent
+        return cast(int, base ** node.exponent)
     raise TypeError(f"unsupported evaluation operator: {node.operator}")
 
 
