@@ -30,6 +30,7 @@ class RuleDefinition:
     applicability: str
     default_catalogue: bool
     factory: Callable[[], RewriteRule]
+    native_expected: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.rule_id, RuleId):
@@ -40,6 +41,8 @@ class RuleDefinition:
             raise ValueError("rule definition requires mathematical applicability conditions")
         if type(self.default_catalogue) is not bool or not callable(self.factory):
             raise TypeError("rule definition requires a default-catalogue flag and factory")
+        if type(self.native_expected) is not bool:
+            raise TypeError("native_expected must be a bool")
         instance = self.factory()
         if instance.rule_id != self.rule_id.value:
             raise ValueError(

@@ -23,6 +23,7 @@ class RuleCapability:
     applicability: str
     python_available: bool
     native_available: bool
+    native_expected: bool
     default_catalogue: bool
 
 
@@ -108,6 +109,7 @@ class CapabilityManifest:
                     "applicability": rule.applicability,
                     "python_available": rule.python_available,
                     "native_available": rule.native_available,
+                    "native_expected": rule.native_expected,
                     "default_catalogue": rule.default_catalogue,
                 }
                 for rule in self.rules
@@ -229,6 +231,7 @@ def discover_capabilities() -> CapabilityManifest:
             applicability=definition.applicability,
             python_available=callable(definition.factory),
             native_available=definition.rule_id.value in native_ids,
+            native_expected=definition.native_expected,
             default_catalogue=definition.default_catalogue,
         )
         for definition in RULE_DEFINITIONS
