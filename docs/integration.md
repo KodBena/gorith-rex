@@ -53,12 +53,13 @@ from gorith_rex import (
     PrimitiveKind,
     make_cost_profile,
     load_default_cost_profile,
+    validate_cost_profile,
 )
 
 # The packaged profile prices all fourteen registered rules and all five
 # primitive operation kinds. It can be validated against a selected subset.
 costs = load_default_cost_profile()
-costs.validate_catalogue(catalogue)
+validate_cost_profile(costs, catalogue)
 ```
 
 Applications with user-selected prices should construct the snapshot through
