@@ -271,7 +271,7 @@ def _evaluate_node(node: EvaluationNode, values: dict[str, int]) -> int:
             return values[node.task_id]
         except KeyError as exc:
             raise ValueError(f"unresolved evaluation task {node.task_id!r}") from exc
-    operands = tuple(_evaluate_node(operand, values) for operand in node.operands)
+    operands: tuple[int, ...] = tuple(_evaluate_node(operand, values) for operand in node.operands)
     if node.operator is EvaluationOperator.SUM:
         return sum(operands)
     if node.operator is EvaluationOperator.SUBTRACTION:

@@ -525,7 +525,7 @@ class _NodeValueMemo(ExpressionMemo[int]):
         object.__setattr__(expression, "_value", result)
 
 
-_NODE_VALUES = _NodeValueMemo()
+_NODE_VALUES: ExpressionMemo[int] = _NodeValueMemo()
 
 
 def expression_value(expression: Expression) -> int:

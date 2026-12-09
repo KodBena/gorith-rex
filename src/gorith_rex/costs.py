@@ -300,7 +300,7 @@ def expression_cost(
         return ZERO_COST
     if isinstance(expression, VectorSum):
         total = ZERO_COST
-        accumulator: int | None = None
+        vector_accumulator: int | None = None
         for component in expression.vector.components:
             value = component.value
             if isinstance(expression.vector, ShiftedVector) and expression.vector.offset != 0:
@@ -311,22 +311,22 @@ def expression_cost(
                     value,
                     OperationSite(path, component.axis, VectorOperandSide.VECTOR),
                 ))
-            if accumulator is None:
-                accumulator = value
+            if vector_accumulator is None:
+                vector_accumulator = value
             else:
-                result = accumulator + value
+                result = vector_accumulator + value
                 total += model.primitive_cost(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
-                    (accumulator, value),
+                    (vector_accumulator, value),
                     result,
                     OperationSite(path, component.axis, VectorOperandSide.VECTOR),
                 ))
-                accumulator = result
+                vector_accumulator = result
         return total
     if isinstance(expression, DotProduct):
         pairs = expression.axis_pairs
         total = ZERO_COST
-        accumulator: int | None = None
+        dot_accumulator: int | None = None
         for axis, left, right in pairs:
             if isinstance(expression.left, ShiftedVector) and expression.left.offset != 0:
                 base_value = expression.left.base.value_at(axis)
@@ -351,32 +351,32 @@ def expression_cost(
                 OperationSite(path, axis),
             ))
             product_value = left * right
-            if accumulator is None:
-                accumulator = product_value
+            if dot_accumulator is None:
+                dot_accumulator = product_value
             else:
-                result = accumulator + product_value
+                result = dot_accumulator + product_value
                 total += model.primitive_cost(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
-                    (accumulator, product_value),
+                    (dot_accumulator, product_value),
                     result,
                     OperationSite(path, axis),
                 ))
-                accumulator = result
+                dot_accumulator = result
         return total
     if isinstance(expression, Sum):
-        accumulator = expression_value(expression.terms[0])
+        sum_accumulator = expression_value(expression.terms[0])
         total = expression_cost(expression.terms[0], model, path + (0,))
         for index, term in enumerate(expression.terms[1:], start=1):
             value = expression_value(term)
             total += expression_cost(term, model, path + (index,))
-            result = accumulator + value
+            result = sum_accumulator + value
             total += model.primitive_cost(PrimitiveOperation(
                 PrimitiveKind.ADDITION,
-                (accumulator, value),
+                (sum_accumulator, value),
                 result,
                 OperationSite(path + (index,)),
             ))
-            accumulator = result
+            sum_accumulator = result
         return total
     if isinstance(expression, Difference):
         left = expression_value(expression.minuend)

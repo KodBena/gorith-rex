@@ -19,10 +19,10 @@ class MinimumBaselinePeelingRule:
 
     def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
         if isinstance(expression, DotProduct):
-            pairs = expression.axis_pairs
-            if any(left <= 0 or right <= 0 for _, left, right in pairs):
+            vector_pairs = expression.axis_pairs
+            if any(left <= 0 or right <= 0 for _, left, right in vector_pairs):
                 return ()
-            baseline = min(right for _, _, right in pairs)
+            baseline = min(right for _, _, right in vector_pairs)
             common = make_product(IntegerLiteral(baseline), VectorSum(expression.left))
             if isinstance(expression.right, ShiftedVector):
                 residual_offset = expression.right.offset - baseline
@@ -41,7 +41,7 @@ class MinimumBaselinePeelingRule:
             residual_values = residual_vector.values
             witness = MinimumBaselineWitness(
                 baseline,
-                tuple(axis for axis, _, _ in pairs),
+                tuple(axis for axis, _, _ in vector_pairs),
                 original_offset,
             )
             if all(value == 0 for value in residual_values):
@@ -59,7 +59,7 @@ class MinimumBaselinePeelingRule:
 
         if not isinstance(expression, Sum):
             return ()
-        pairs: list[tuple[int, int]] = []
+        scalar_pairs: list[tuple[int, int]] = []
         for term in expression.terms:
             if (
                 not isinstance(term, Product)
@@ -69,15 +69,15 @@ class MinimumBaselinePeelingRule:
                 or term.right.value <= 0
             ):
                 return ()
-            pairs.append((term.left.value, term.right.value))
-        baseline = min(coefficient for _, coefficient in pairs)
+            scalar_pairs.append((term.left.value, term.right.value))
+        baseline = min(coefficient for _, coefficient in scalar_pairs)
         common = make_product(
             IntegerLiteral(baseline),
-            make_sum(tuple(IntegerLiteral(weight) for weight, _ in pairs)),
+            make_sum(tuple(IntegerLiteral(weight) for weight, _ in scalar_pairs)),
         )
         residuals = tuple(
             make_product(IntegerLiteral(weight), IntegerLiteral(coefficient - baseline))
-            for weight, coefficient in pairs
+            for weight, coefficient in scalar_pairs
             if coefficient > baseline
         )
         return (RuleCandidate(
