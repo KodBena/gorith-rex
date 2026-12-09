@@ -83,8 +83,9 @@ def test_cost_profile_snapshot_requires_exact_rule_selection_and_all_primitives(
 
     assert profile.identity == "gorith-preferences:v1"
     assert tuple(rule_id for rule_id, _ in profile.rewrite_costs) == tuple(item.value for item in selected)
-    assert profile.rewrite_cost("vector_sum_triangular_recognition") == Cost(Decimal("0.250"))
-    assert profile.rewrite_cost("vector_sum_multiplicity_coalescing") == Cost(Decimal("2"))
+    snapshot_prices = dict(profile.rewrite_costs)
+    assert snapshot_prices["vector_sum_triangular_recognition"] == Cost(Decimal("0.250"))
+    assert snapshot_prices["vector_sum_multiplicity_coalescing"] == Cost(Decimal("2"))
     assert validate_cost_profile(profile, catalogue) is profile
 
     with pytest.raises(FrozenInstanceError):

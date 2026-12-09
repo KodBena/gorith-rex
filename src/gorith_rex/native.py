@@ -145,6 +145,8 @@ class NativeKernelInfo:
             self.max_applications, self.max_expansions, self.integer_width_bits,
         )):
             raise ValueError("native kernel limits must be positive")
+        if self.max_price_decimals < 0:
+            raise ValueError("native kernel price precision must be non-negative")
 
 
 class ExecutionBackend(StrEnum):
@@ -288,6 +290,7 @@ def _compatible_info(info: NativeKernelInfo) -> bool:
         and info.max_price_decimals <= _MAX_PRICE_DECIMALS
         and info.max_expression_nodes <= _MAX_EXPRESSION_NODES
         and info.max_applications <= _MAX_APPLICATIONS
+        and info.max_expansions <= _INT64_MAX
         and info.integer_width_bits == 64
     )
 
@@ -519,7 +522,7 @@ def _limit_refusal(limits: SearchLimits, info: NativeKernelInfo) -> NativeRefusa
     if limits.max_expansions > info.max_expansions:
         return NativeRefusal(
             NativeDeclineReason.SEARCH_LIMIT,
-            "max_expansions exceeds the native signed 64-bit counter range",
+            f"max_expansions={limits.max_expansions} exceeds native limit {info.max_expansions}",
         )
     return None
 

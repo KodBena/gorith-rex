@@ -5,7 +5,6 @@ import hashlib
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
 
 from .costs import PrimitiveKind, load_default_cost_profile
 from .native import NativeKernelInfo, inspect_native_kernel, load_native_library
