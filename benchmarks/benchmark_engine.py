@@ -20,6 +20,7 @@ from typing import Callable, TypeVar
 from gorith_rex import (
     ExecutionBackend,
     ExecutionPreference,
+    NativeExecutionRefused,
     LinearForm,
     SearchLimits,
     Vector,
@@ -46,7 +47,7 @@ class Workload:
 
 def _workloads() -> tuple[Workload, ...]:
     sparse: list[Workload] = []
-    for count in (24, 48, 96):
+    for count in (24, 48, 64, 96):
         pairs = tuple(
             (index + 1, (index * 7) % 13 + 1)
             for index in range(count)
@@ -144,6 +145,41 @@ def run(repeat: int) -> list[dict[str, object]]:
             return receipt
 
         python_ms, python_result = _measure(run_python, repeat)
+        native_max_axes = manifest.native.limits.max_axes if manifest.native.limits is not None else 0
+        if workload.axes > native_max_axes:
+            def attempt_out_of_envelope():
+                try:
+                    return execute(
+                        workload.expression,
+                        catalogue,
+                        costs,
+                        limits=limits,
+                        preference=ExecutionPreference.NATIVE_REQUIRED,
+                    )
+                except NativeExecutionRefused as refusal:
+                    return refusal
+
+            refusal_ms, refusal_result = _measure(attempt_out_of_envelope, repeat)
+            if not isinstance(refusal_result, NativeExecutionRefused):
+                raise AssertionError("an over-limit native workload was not explicitly refused")
+            if refusal_result.refusal.reason.value != "expression_limit":
+                raise AssertionError(f"unexpected native refusal: {refusal_result.refusal}")
+            rows.append({
+                "workload": workload.name,
+                "axes": workload.axes,
+                "repeat": repeat,
+                "native_supported": False,
+                "native_max_axes": native_max_axes,
+                "python_end_to_end_median_ms": round(python_ms, 3),
+                "native_request_refusal_median_ms": round(refusal_ms, 3),
+                "native_refusal_reason": refusal_result.refusal.reason.value,
+                "native_refusal_detail": refusal_result.refusal.detail,
+                "python_stop_reason": python_result.stop_reason.value,
+                "python_expanded_states": python_result.expanded_states,
+                "python_generated_applications": python_result.generated_applications,
+            })
+            continue
+
         native_ms, native_receipt = _measure(run_native, repeat)
         _assert_same(native_receipt.result, python_result)
 
@@ -151,6 +187,8 @@ def run(repeat: int) -> list[dict[str, object]]:
             "workload": workload.name,
             "axes": workload.axes,
             "repeat": repeat,
+            "native_supported": True,
+            "native_max_axes": native_max_axes,
             "python_end_to_end_median_ms": round(python_ms, 3),
             "native_end_to_end_median_ms": round(native_ms, 3),
             "python_over_native_speedup": round(python_ms / native_ms, 3) if native_ms else None,
