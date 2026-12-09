@@ -25,8 +25,10 @@ python -m mypy --strict
 
 The native library is optional for Python-only use. A source checkout
 can load it from `native/build/librex_kernel.so` after `make -C native`.
-To include it in a platform-specific wheel, stage the binary and the ABI
-sources into package data before building the wheel:
+To include it in a platform-specific Linux wheel, stage the binary and the ABI
+sources into package data before building the wheel. The wheel is tagged
+`py3-none-<platform>`: the native C ABI is independent of the CPython ABI,
+but the shared object is tied to the build platform and architecture.
 
 ```sh
 make -C native install

@@ -28,7 +28,12 @@ jobs:
         run: |
           make -C native install
           python -m pip wheel . --no-deps --wheel-dir dist
-          python -m pip install --no-deps --target /tmp/rex-wheel-check dist/*.whl
+          wheel_path="$(find dist -maxdepth 1 -type f -name '*.whl' -print -quit)"
+          case "$wheel_path" in
+            *-py3-none-linux_x86_64.whl) ;;
+            *) echo "native wheel has an incorrect platform tag: $wheel_path"; exit 1 ;;
+          esac
+          python -m pip install --no-deps --target /tmp/rex-wheel-check "$wheel_path"
           source_revision="$(python -c 'from gorith_rex import discover_capabilities; print(discover_capabilities().source_revision)')"
           PYTHONPATH=/tmp/rex-wheel-check SOURCE_REVISION="$source_revision" python -c "import os; from gorith_rex import discover_capabilities, verify_capability_manifest; m = discover_capabilities(); verify_capability_manifest(m); assert m.native.available and len(m.native.rule_ids) == 14; assert m.source_revision == os.environ['SOURCE_REVISION']"
       - name: Run test suite
