@@ -405,10 +405,11 @@ class VectorSumPeriodicBlockWitness:
 
 @dataclass(frozen=True, slots=True)
 class VectorSumValueGroup:
-    """One distinct component value and the source axes carrying that value."""
+    """One value class and its source axes and compressed dot-product coordinate."""
 
     value: int
     axes: tuple[AxisId, ...]
+    coalesced_axis: AxisId
 
     def __post_init__(self) -> None:
         if type(self.value) is not int:
@@ -419,6 +420,8 @@ class VectorSumValueGroup:
             raise TypeError("VectorSum group axes must be AxisId values")
         if len(set(self.axes)) != len(self.axes):
             raise ValueError("VectorSum group axes must be unique")
+        if not isinstance(self.coalesced_axis, AxisId):
+            raise TypeError("VectorSum group coalesced axis must be an AxisId")
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,6 +445,9 @@ class VectorSumMultiplicityWitness:
         values = tuple(group.value for group in self.groups)
         if tuple(sorted(values)) != values or len(set(values)) != len(values):
             raise ValueError("multiplicity groups must be strictly sorted by value")
+        coalesced_axes = tuple(group.coalesced_axis for group in self.groups)
+        if coalesced_axes != tuple(AxisId(index) for index in range(len(self.groups))):
+            raise ValueError("multiplicity groups must use canonical compressed coordinates")
         source_values = {component.axis: component.value for component in self.source_components}
         grouped_axes = tuple(axis for group in self.groups for axis in group.axes)
         if len(set(grouped_axes)) != len(grouped_axes) or set(grouped_axes) != set(source_axes):
