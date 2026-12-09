@@ -275,3 +275,184 @@ class RadixDigitTransposeWitness:
             type(position) is not int or position < 0 for position in self.positions
         ):
             raise ValueError("radix witness positions must be non-negative integers")
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSumSourceComponent:
+    """One VectorSum value paired with its stable source axis."""
+
+    axis: AxisId
+    value: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.axis, AxisId):
+            raise TypeError("VectorSum source component requires an AxisId")
+        if type(self.value) is not int:
+            raise TypeError("VectorSum source component value must be an integer")
+
+
+def _validate_vector_sum_source(
+    components: tuple[VectorSumSourceComponent, ...],
+    source_offset: int | None,
+) -> tuple[AxisId, ...]:
+    if not isinstance(components, tuple) or not components:
+        raise ValueError("VectorSum witness requires non-empty source components")
+    if any(not isinstance(component, VectorSumSourceComponent) for component in components):
+        raise TypeError("VectorSum witness source must contain VectorSumSourceComponent values")
+    axes = tuple(component.axis for component in components)
+    if len(set(axes)) != len(axes):
+        raise ValueError("VectorSum witness source axes must be unique")
+    if source_offset is not None and type(source_offset) is not int:
+        raise TypeError("VectorSum source offset must be an integer or None")
+    return axes
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSumTriangularWitness:
+    """The scaled integer progression and axis permutation recognized as T_n."""
+
+    source_components: tuple[VectorSumSourceComponent, ...]
+    scale: int
+    count: int
+    ordered_axes: tuple[AxisId, ...]
+    source_offset: int | None = None
+
+    @property
+    def rule_id(self) -> str:
+        return "vector_sum_triangular_recognition"
+
+    def __post_init__(self) -> None:
+        axes = _validate_vector_sum_source(self.source_components, self.source_offset)
+        if type(self.scale) is not int or self.scale == 0:
+            raise ValueError("triangular recognition scale must be a non-zero integer")
+        if type(self.count) is not int or self.count < 3:
+            raise ValueError("triangular recognition requires at least three terms")
+        if not isinstance(self.ordered_axes, tuple) or len(self.ordered_axes) != self.count:
+            raise ValueError("triangular witness must retain one ordered axis per term")
+        if set(self.ordered_axes) != set(axes) or len(set(self.ordered_axes)) != self.count:
+            raise ValueError("triangular witness order must be a permutation of source axes")
+        values = {component.axis: component.value for component in self.source_components}
+        if any(values[axis] != self.scale * (index + 1) for index, axis in enumerate(self.ordered_axes)):
+            raise ValueError("triangular witness axes do not encode the claimed scaled progression")
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSumOddSquareWitness:
+    """The scaled first-odd-number progression and its canonical axis order."""
+
+    source_components: tuple[VectorSumSourceComponent, ...]
+    scale: int
+    count: int
+    ordered_axes: tuple[AxisId, ...]
+    source_offset: int | None = None
+
+    @property
+    def rule_id(self) -> str:
+        return "vector_sum_odd_square_recognition"
+
+    def __post_init__(self) -> None:
+        axes = _validate_vector_sum_source(self.source_components, self.source_offset)
+        if type(self.scale) is not int or self.scale == 0:
+            raise ValueError("odd-square recognition scale must be a non-zero integer")
+        if type(self.count) is not int or self.count < 3:
+            raise ValueError("odd-square recognition requires at least three terms")
+        if not isinstance(self.ordered_axes, tuple) or len(self.ordered_axes) != self.count:
+            raise ValueError("odd-square witness must retain one ordered axis per term")
+        if set(self.ordered_axes) != set(axes) or len(set(self.ordered_axes)) != self.count:
+            raise ValueError("odd-square witness order must be a permutation of source axes")
+        values = {component.axis: component.value for component in self.source_components}
+        if any(values[axis] != self.scale * (2 * index + 1) for index, axis in enumerate(self.ordered_axes)):
+            raise ValueError("odd-square witness axes do not encode the claimed scaled odd progression")
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSumPeriodicBlockWitness:
+    """The exact shortest period, repetition count, tail, and original axis sequence."""
+
+    source_components: tuple[VectorSumSourceComponent, ...]
+    period_length: int
+    repetitions: int
+    tail_length: int
+    source_offset: int | None = None
+
+    @property
+    def rule_id(self) -> str:
+        return "vector_sum_periodic_block_reduction"
+
+    def __post_init__(self) -> None:
+        _validate_vector_sum_source(self.source_components, self.source_offset)
+        count = len(self.source_components)
+        if type(self.period_length) is not int or self.period_length < 2:
+            raise ValueError("periodic reduction requires a period of at least two terms")
+        if type(self.repetitions) is not int or self.repetitions < 2:
+            raise ValueError("periodic reduction requires at least two complete repetitions")
+        if type(self.tail_length) is not int or not 0 <= self.tail_length < self.period_length:
+            raise ValueError("periodic reduction tail must be shorter than its period")
+        if self.period_length * self.repetitions + self.tail_length != count:
+            raise ValueError("periodic witness lengths do not partition the source")
+        values = tuple(component.value for component in self.source_components)
+        if len(set(values[:self.period_length])) < 2:
+            raise ValueError("periodic reduction must retain a non-constant motif")
+        if any(value != values[index % self.period_length] for index, value in enumerate(values)):
+            raise ValueError("periodic witness does not match the repeated source sequence")
+        if any(
+            len(set(values[:candidate])) > 1
+            and all(value == values[index % candidate] for index, value in enumerate(values))
+            for candidate in range(2, self.period_length)
+        ):
+            raise ValueError("periodic witness must record the shortest qualifying period")
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSumValueGroup:
+    """One value class and its source axes and compressed dot-product coordinate."""
+
+    value: int
+    axes: tuple[AxisId, ...]
+    coalesced_axis: AxisId
+
+    def __post_init__(self) -> None:
+        if type(self.value) is not int:
+            raise TypeError("VectorSum group value must be an integer")
+        if not isinstance(self.axes, tuple) or not self.axes:
+            raise ValueError("VectorSum value group requires source axes")
+        if any(not isinstance(axis, AxisId) for axis in self.axes):
+            raise TypeError("VectorSum group axes must be AxisId values")
+        if len(set(self.axes)) != len(self.axes):
+            raise ValueError("VectorSum group axes must be unique")
+        if not isinstance(self.coalesced_axis, AxisId):
+            raise TypeError("VectorSum group coalesced axis must be an AxisId")
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSumMultiplicityWitness:
+    """Source-axis partition and coordinate mapping for the compressed dot product."""
+
+    source_components: tuple[VectorSumSourceComponent, ...]
+    groups: tuple[VectorSumValueGroup, ...]
+    source_offset: int | None = None
+
+    @property
+    def rule_id(self) -> str:
+        return "vector_sum_multiplicity_coalescing"
+
+    def __post_init__(self) -> None:
+        source_axes = _validate_vector_sum_source(self.source_components, self.source_offset)
+        if not isinstance(self.groups, tuple) or len(self.groups) < 2:
+            raise ValueError("multiplicity witness requires at least two distinct value groups")
+        if any(not isinstance(group, VectorSumValueGroup) for group in self.groups):
+            raise TypeError("multiplicity witness groups must be VectorSumValueGroup values")
+        values = tuple(group.value for group in self.groups)
+        if tuple(sorted(values)) != values or len(set(values)) != len(values):
+            raise ValueError("multiplicity groups must be strictly sorted by value")
+        coalesced_axes = tuple(group.coalesced_axis for group in self.groups)
+        if coalesced_axes != tuple(AxisId(index) for index in range(len(self.groups))):
+            raise ValueError("multiplicity groups must use canonical compressed coordinates")
+        source_values = {component.axis: component.value for component in self.source_components}
+        grouped_axes = tuple(axis for group in self.groups for axis in group.axes)
+        if len(set(grouped_axes)) != len(grouped_axes) or set(grouped_axes) != set(source_axes):
+            raise ValueError("multiplicity groups must partition every source axis exactly once")
+        if any(source_values[axis] != group.value for group in self.groups for axis in group.axes):
+            raise ValueError("multiplicity group values must match their source components")
+        if not any(len(group.axes) > 1 for group in self.groups):
+            raise ValueError("multiplicity witness requires at least one repeated value")

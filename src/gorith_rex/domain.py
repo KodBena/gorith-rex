@@ -7,7 +7,7 @@ an integer, a cost, a rendering, or another derived view.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, TypeAlias, TypeVar
+from typing import Protocol, TypeAlias, TypeVar, cast
 
 
 def _value_cache() -> int | None:
@@ -226,6 +226,24 @@ class IntegerLiteral:
 
 
 @dataclass(frozen=True, slots=True)
+class TriangularNumber:
+    """The n-th triangular number, retained as a named memorized integer family."""
+
+    index: int
+
+    _value: int | None = _value_cache()
+
+    def __post_init__(self) -> None:
+        if type(self.index) is not int or self.index < 0:
+            raise ValueError("triangular-number index must be a non-negative integer")
+
+    @property
+    def value(self) -> int:
+        """Return T_n = n(n + 1)/2 exactly."""
+        return self.index * (self.index + 1) // 2
+
+
+@dataclass(frozen=True, slots=True)
 class DotProduct:
     """A scalar product retaining vector expressions and their paired axis identities."""
 
@@ -351,9 +369,11 @@ class Power:
 
 
 Expression: TypeAlias = (
-    IntegerLiteral | DotProduct | VectorSum | Sum | Difference | Product | ExactQuotient | Power
+    IntegerLiteral | TriangularNumber | DotProduct | VectorSum | Sum | Difference | Product | ExactQuotient | Power
 )
-EXPRESSION_TYPES = (IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)
+EXPRESSION_TYPES = (
+    IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
+)
 T = TypeVar("T")
 
 
@@ -361,6 +381,7 @@ class ExpressionAlgebra(Protocol[T]):
     """An interpretation of every constructor in the arithmetic syntax."""
 
     def integer(self, value: int) -> T: ...
+    def triangular_number(self, index: int) -> T: ...
     def dot_product(self, left: VectorExpression, right: VectorExpression) -> T: ...
     def vector_sum(self, vector: VectorExpression) -> T: ...
     def sum(self, terms: tuple[T, ...]) -> T: ...
@@ -409,6 +430,8 @@ def _fold_compound(
     algebra: ExpressionAlgebra[T],
     memo: ExpressionMemo[T] | None,
 ) -> T:
+    if isinstance(expression, TriangularNumber):
+        return algebra.triangular_number(expression.index)
     if isinstance(expression, DotProduct):
         return algebra.dot_product(expression.left, expression.right)
     if isinstance(expression, VectorSum):
@@ -458,6 +481,9 @@ class _IntegerAlgebra(ExpressionAlgebra[int]):
     def integer(self, value: int) -> int:
         return value
 
+    def triangular_number(self, index: int) -> int:
+        return index * (index + 1) // 2
+
     def dot_product(self, left: VectorExpression, right: VectorExpression) -> int:
         return sum(left_value * right_value for _, left_value, right_value in DotProduct(left, right).axis_pairs)
 
@@ -479,7 +505,9 @@ class _IntegerAlgebra(ExpressionAlgebra[int]):
         return numerator // denominator
 
     def power(self, base: int, exponent: int) -> int:
-        return base ** exponent
+        # Power nodes validate non-negative integer exponents; the builtin
+        # operation is therefore an exact int even on stubs with a broad return.
+        return cast(int, base ** exponent)
 
 
 def _require_expressions(values: tuple[object, ...]) -> None:
@@ -499,7 +527,7 @@ class _NodeValueMemo(ExpressionMemo[int]):
         object.__setattr__(expression, "_value", result)
 
 
-_NODE_VALUES = _NodeValueMemo()
+_NODE_VALUES: ExpressionMemo[int] = _NodeValueMemo()
 
 
 def expression_value(expression: Expression) -> int:

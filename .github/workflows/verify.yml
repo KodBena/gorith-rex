@@ -1,0 +1,64 @@
+name: Verify gorith-rex
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python-and-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install package and verification tools
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+      - name: Verify the public ABI header as C11
+        run: make -C native header-check
+      - name: Build native kernel
+        run: make -C native
+      - name: Stage native package data and verify an installed wheel
+        run: |
+          make -C native install
+          python -m pip wheel . --no-deps --wheel-dir dist
+          wheel_path="$(find dist -maxdepth 1 -type f -name '*.whl' -print -quit)"
+          case "$wheel_path" in
+            *-py3-none-linux_x86_64.whl) ;;
+            *) echo "native wheel has an incorrect platform tag: $wheel_path"; exit 1 ;;
+          esac
+          python -m pip install --no-deps --target /tmp/rex-wheel-check "$wheel_path"
+          source_revision="$(python -c 'from gorith_rex import discover_capabilities; print(discover_capabilities().source_revision)')"
+          PYTHONPATH=/tmp/rex-wheel-check SOURCE_REVISION="$source_revision" python -c "import os; from gorith_rex import discover_capabilities, verify_capability_manifest; m = discover_capabilities(); verify_capability_manifest(m); assert m.native.available and len(m.native.rule_ids) == 14; assert m.source_revision == os.environ['SOURCE_REVISION']"
+      - name: Run test suite
+        run: python -m pytest -q
+      - name: Run strict mypy
+        if: always()
+        run: python -m mypy --strict
+      - name: End-to-end Python/native benchmark
+        run: python benchmarks/benchmark_engine.py --repeat 3
+
+  native-sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install package and verification tools
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+      - name: Build ASan/UBSan native kernel
+        run: make -C native asan
+      - name: Run native differential tests under sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          REX_NATIVE_LIB: native/build/librex_kernel_asan.so
+        run: |
+          LD_PRELOAD="$(g++ -print-file-name=libasan.so) $(g++ -print-file-name=libstdc++.so)" \
+            python -m pytest -q tests/test_native.py

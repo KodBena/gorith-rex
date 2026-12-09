@@ -1,11 +1,12 @@
 // Native best-first search kernel for gorith-rex.
 //
-// This is an accelerator, not a second source of truth.  It mirrors, rule for
-// rule and decision for decision, the Python strategy `optimize_best_first` for
-// the default ten-rule catalogue and a flat cost profile (one price per rewrite
-// rule and one per primitive-operation kind).  It returns a derivation as
-// (rule, application index, path) steps; Python replays those steps through the
-// typed rules, recomputes the cost, and refuses any disagreement.
+// This is an accelerator, not a second source of truth. It mirrors the Python
+// `optimize_best_first` strategy for the selected registered built-in rules
+// and a flat cost profile (one price per selected rewrite rule and one per
+// primitive-operation kind). The default catalogue remains ten rules; ABI v2
+// accepts any ordered subset of the fourteen registered IDs. It returns a
+// derivation as (selected-rule index, application index, path) steps; Python
+// replays those steps through the typed rules and refuses any disagreement.
 //
 // Mirrored sources (read them side by side):
 //   domain.py, expression.py      syntax, values, node counts, preorder paths
@@ -21,10 +22,15 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <map>
+#include <limits>
+#include <string>
+#include <unordered_set>
 #include <new>
 #include <queue>
 #include <unordered_map>
 #include <vector>
+#include "rex_kernel.h"
 
 namespace {
 
@@ -45,18 +51,15 @@ inline i64 pow_checked(i64 base, i64 exponent) {
   return result;
 }
 
-enum Kind : i64 { LIT = 1, DOT, VSUM, SUM, DIFF, PROD, QUO, POW, VEC, SHIFT };
+enum Kind : i64 { LIT = 1, DOT, VSUM, SUM, DIFF, PROD, QUO, POW, VEC, SHIFT, TRI };
 enum Price : int { P_ADD = 0, P_SUB, P_MUL, P_DIV, P_POW, P_COUNT };
-constexpr int kMaxAxes = 64;
-constexpr int kMaxSteps = 64;
-constexpr int kMaxPath = 32;
-constexpr int kRuleCount = 10;
-
-// Rule indices follow default_catalogue() order.
-enum Rule : int {
-  R_GCD = 0, R_TRANSPOSE, R_COALESCE, R_BASELINE, R_ABEL,
-  R_RADIX, R_UNIT, R_ONES, R_OFFSET, R_BLOCK,
-};
+constexpr int kMaxAxes = REX_KERNEL_MAX_AXES;
+constexpr int kMaxSteps = REX_KERNEL_MAX_STEPS;
+constexpr int kMaxPath = REX_KERNEL_MAX_PATH;
+constexpr int kMaxRules = REX_KERNEL_MAX_RULES;
+constexpr int kMaxExpressionNodes = REX_KERNEL_MAX_EXPRESSION_NODES;
+constexpr int64_t kMaxApplications = REX_KERNEL_MAX_APPLICATIONS;
+constexpr int kMaxPriceDecimals = REX_KERNEL_MAX_PRICE_DECIMALS;
 
 struct Info {
   i64 value = 0;
@@ -72,7 +75,7 @@ struct VecView {
   i32 base = 0;
   i64 axis(int i) const { return comps[2 * i]; }
   i64 base_value(int i) const { return comps[2 * i + 1]; }
-  i64 eff(int i) const { return comps[2 * i + 1] + offset; }
+  i64 eff(int i) const { return add_checked(comps[2 * i + 1], offset); }
 };
 
 // Hash-consed store of expressions and vectors: equal syntax has equal ids.
@@ -86,8 +89,26 @@ class Store {
     return id;
   }
 
+  i32 triangular(i64 index) {
+    if (index < 0) throw Invalid{};
+    i64 key[2] = {TRI, index};
+    bool created;
+    i32 id = intern(key, 2, created);
+    if (created) {
+      i64 next = add_checked(index, 1);
+      i64 left = index, right = next;
+      if ((left & 1) == 0) left /= 2; else right /= 2;
+      Info in;
+      in.value = mul_checked(left, right);
+      in.nodes = 1;
+      info_[id] = in;
+    }
+    return id;
+  }
+
   i32 vector(const std::vector<std::pair<i64, i64>>& comps) {
     if (comps.empty()) throw Invalid{};
+    if (comps.size() > static_cast<size_t>(kMaxAxes)) throw Unsupported{};
     scratch_.assign(2, 0);
     scratch_[0] = VEC;
     scratch_[1] = static_cast<i64>(comps.size());
@@ -356,6 +377,7 @@ class Store {
       }
       cursor = e.next;
     }
+    if (entries_.size() >= static_cast<size_t>(kMaxExpressionNodes)) throw Unsupported{};
     i32 id = static_cast<i32>(entries_.size());
     Entry e;
     e.ptr = store_key(key, len);
@@ -791,11 +813,157 @@ void rule_block(Store& s, i32 id, Out& out) {  // rules/block_split.py
   out.push_back(s.sum(replacements));
 }
 
+uint64_t magnitude(i64 value) {
+  return value < 0
+      ? static_cast<uint64_t>(-(value + 1)) + 1
+      : static_cast<uint64_t>(value);
+}
+
+bool checked_product(i64 left, i64 right, i64& result) {
+  return !__builtin_mul_overflow(left, right, &result);
+}
+
+void rule_vector_sum_triangular(Store& s, i32 id, Out& out) {
+  if (s.kind(id) != VSUM) return;
+  const i64* key = s.key(id);
+  VecView vector = s.view(static_cast<i32>(key[1]));
+  if (vector.k < 3) return;
+  int pivot = 0;
+  uint64_t smallest = magnitude(vector.eff(0));
+  for (int i = 1; i < vector.k; ++i) {
+    const uint64_t candidate = magnitude(vector.eff(i));
+    if (candidate < smallest) { smallest = candidate; pivot = i; }
+  }
+  const i64 scale = vector.eff(pivot);
+  if (scale == 0) return;
+  for (int multiplier = 1; multiplier <= vector.k; ++multiplier) {
+    i64 expected;
+    if (!checked_product(scale, multiplier, expected)) return;
+    bool found = false;
+    for (int i = 0; i < vector.k; ++i) {
+      if (vector.eff(i) == expected) { found = true; break; }
+    }
+    if (!found) return;
+  }
+  i32 replacement = s.triangular(vector.k);
+  if (scale != 1) replacement = s.product(s.literal(scale), replacement);
+  out.push_back(replacement);
+}
+
+void rule_vector_sum_odd_square(Store& s, i32 id, Out& out) {
+  if (s.kind(id) != VSUM) return;
+  const i64* key = s.key(id);
+  VecView vector = s.view(static_cast<i32>(key[1]));
+  if (vector.k < 3) return;
+  int pivot = 0;
+  uint64_t smallest = magnitude(vector.eff(0));
+  for (int i = 1; i < vector.k; ++i) {
+    const uint64_t candidate = magnitude(vector.eff(i));
+    if (candidate < smallest) { smallest = candidate; pivot = i; }
+  }
+  const i64 scale = vector.eff(pivot);
+  if (scale == 0) return;
+  for (int index = 0; index < vector.k; ++index) {
+    const i64 odd = static_cast<i64>(2 * index + 1);
+    i64 expected;
+    if (!checked_product(scale, odd, expected)) return;
+    bool found = false;
+    for (int i = 0; i < vector.k; ++i) {
+      if (vector.eff(i) == expected) { found = true; break; }
+    }
+    if (!found) return;
+  }
+  i32 replacement = s.power(s.literal(vector.k), 2);
+  if (scale != 1) replacement = s.product(s.literal(scale), replacement);
+  out.push_back(replacement);
+}
+
+void rule_vector_sum_periodic(Store& s, i32 id, Out& out) {
+  if (s.kind(id) != VSUM) return;
+  const i64* key = s.key(id);
+  const i32 vector_id = static_cast<i32>(key[1]);
+  VecView vector = s.view(vector_id);
+  const int count = vector.k;
+  int period_length = -1;
+  for (int period = 2; period <= count / 2; ++period) {
+    bool non_constant = false;
+    for (int i = 1; i < period; ++i) {
+      if (vector.eff(i) != vector.eff(0)) { non_constant = true; break; }
+    }
+    if (!non_constant) continue;
+    bool matches = true;
+    for (int i = 0; i < count; ++i) {
+      if (vector.eff(i) != vector.eff(i % period)) { matches = false; break; }
+    }
+    if (matches) { period_length = period; break; }
+  }
+  if (period_length < 0) return;
+  const int repetitions = count / period_length;
+  const int tail_length = count % period_length;
+  i64 period_axes[kMaxAxes];
+  for (int i = 0; i < period_length; ++i) period_axes[i] = vector.axis(i);
+  i32 period_sum = s.vector_sum(s.select(vector_id, period_axes, period_length));
+  std::vector<i32> terms;
+  terms.push_back(s.product(s.literal(repetitions), period_sum));
+  if (tail_length > 0) {
+    i64 tail_axes[kMaxAxes];
+    const int start = count - tail_length;
+    for (int i = 0; i < tail_length; ++i) tail_axes[i] = vector.axis(start + i);
+    terms.push_back(s.vector_sum(s.select(vector_id, tail_axes, tail_length)));
+  }
+  out.push_back(s.make_sum(terms));
+}
+
+void rule_vector_sum_multiplicity(Store& s, i32 id, Out& out) {
+  if (s.kind(id) != VSUM) return;
+  const i64* key = s.key(id);
+  VecView vector = s.view(static_cast<i32>(key[1]));
+  std::map<i64, std::vector<i64>> groups;
+  for (int i = 0; i < vector.k; ++i) groups[vector.eff(i)].push_back(vector.axis(i));
+  if (groups.size() < 2) return;
+  bool has_repeated_value = false;
+  for (const auto& [value, axes] : groups) {
+    (void)value;
+    if (axes.size() > 1) { has_repeated_value = true; break; }
+  }
+  if (!has_repeated_value) return;
+  std::vector<std::pair<i64, i64>> multiplicities;
+  std::vector<std::pair<i64, i64>> distinct_values;
+  i64 compressed_axis = 0;
+  for (const auto& [value, axes] : groups) {
+    multiplicities.emplace_back(compressed_axis, static_cast<i64>(axes.size()));
+    distinct_values.emplace_back(compressed_axis, value);
+    ++compressed_axis;
+  }
+  out.push_back(s.dot(s.vector(multiplicities), s.vector(distinct_values)));
+}
+
 using RuleFn = void (*)(Store&, i32, Out&);
-const RuleFn kRules[kRuleCount] = {
-  rule_gcd, rule_transpose, rule_coalesce, rule_baseline, rule_abel,
-  rule_radix, rule_unit, rule_ones, rule_offset, rule_block,
+struct RuleRegistration { const char* id; RuleFn apply; };
+const RuleRegistration kRuleRegistry[] = {
+  {"gcd_extraction", rule_gcd},
+  {"local_factor_transposition", rule_transpose},
+  {"equal_coefficient_coalescing", rule_coalesce},
+  {"minimum_baseline_peeling", rule_baseline},
+  {"abel_suffix_transformation", rule_abel},
+  {"radix_digit_transpose", rule_radix},
+  {"unit_coefficient_extraction", rule_unit},
+  {"ones_vector_reduction", rule_ones},
+  {"uniform_vector_offset_distribution", rule_offset},
+  {"constant_coefficient_block_split", rule_block},
+  {"vector_sum_triangular_recognition", rule_vector_sum_triangular},
+  {"vector_sum_odd_square_recognition", rule_vector_sum_odd_square},
+  {"vector_sum_periodic_block_reduction", rule_vector_sum_periodic},
+  {"vector_sum_multiplicity_coalescing", rule_vector_sum_multiplicity},
 };
+constexpr int kRuleCount = static_cast<int>(sizeof(kRuleRegistry) / sizeof(kRuleRegistry[0]));
+const RuleRegistration* find_rule(const char* id) {
+  if (id == nullptr) return nullptr;
+  for (int i = 0; i < kRuleCount; ++i) {
+    if (std::strcmp(kRuleRegistry[i].id, id) == 0) return &kRuleRegistry[i];
+  }
+  return nullptr;
+}
 
 // Parse the prefix-serialized initial expression (see native.py).
 struct Parser {
@@ -807,6 +975,7 @@ struct Parser {
     i64 t = next();
     if (t == 10) {
       i64 k = next();
+      if (k <= 0 || k > kMaxAxes) throw Unsupported{};
       std::vector<std::pair<i64, i64>> comps;
       for (i64 i = 0; i < k; ++i) { i64 a = next(); i64 v = next(); comps.emplace_back(a, v); }
       return s.vector(comps);
@@ -814,17 +983,19 @@ struct Parser {
     if (t == 11) { i64 off = next(); return s.shifted(vec(), off); }
     throw Invalid{};
   }
-  i32 expr() {
+  i32 expr(int depth = 0) {
+    if (depth > kMaxPath) throw Unsupported{};
     i64 t = next();
     switch (t) {
       case 1: return s.literal(next());
+      case 9: return s.triangular(next());
       case 2: { i32 l = vec(); i32 r = vec(); return s.dot(l, r); }
       case 3: return s.vector_sum(vec());
-      case 4: { i64 n = next(); std::vector<i32> terms; for (i64 i = 0; i < n; ++i) terms.push_back(expr()); return s.sum(terms); }
-      case 5: { i32 a = expr(); i32 b = expr(); return s.difference(a, b); }
-      case 6: { i32 a = expr(); i32 b = expr(); return s.product(a, b); }
-      case 7: { i32 a = expr(); i32 b = expr(); return s.quotient(a, b); }
-      case 8: { i32 a = expr(); i64 e = next(); return s.power(a, e); }
+      case 4: { i64 n = next(); if (n < 2 || n > kMaxAxes) throw Unsupported{}; std::vector<i32> terms; for (i64 i = 0; i < n; ++i) terms.push_back(expr(depth + 1)); return s.sum(terms); }
+      case 5: { i32 a = expr(depth + 1); i32 b = expr(depth + 1); return s.difference(a, b); }
+      case 6: { i32 a = expr(depth + 1); i32 b = expr(depth + 1); return s.product(a, b); }
+      case 7: { i32 a = expr(depth + 1); i32 b = expr(depth + 1); return s.quotient(a, b); }
+      case 8: { i32 a = expr(depth + 1); i64 e = next(); return s.power(a, e); }
       default: throw Invalid{};
     }
   }
@@ -857,31 +1028,48 @@ struct Item {
 
 extern "C" {
 
-struct RexOutcome {
-  int32_t status;       // 0 ok; 1 arithmetic overflow; 2 invalid input or internal inconsistency; 3 unsupported size
-  int32_t stop_reason;  // 0 complete; 1 expansion limit; 2 application limit
-  int64_t expanded;
-  int64_t generated;
-  int64_t baseline_total;
-  int64_t best_total;
-  int32_t step_count;
-  int32_t step_rule[kMaxSteps];
-  int32_t step_app[kMaxSteps];
-  int32_t step_path_len[kMaxSteps];
-  int32_t step_path[kMaxSteps][kMaxPath];
-};
-
-int32_t rex_abi_version() { return 1; }
+int32_t rex_abi_version() { return REX_KERNEL_ABI_VERSION; }
+int32_t rex_wire_format_version() { return REX_KERNEL_WIRE_FORMAT_VERSION; }
+int32_t rex_native_rule_count() { return kRuleCount; }
+const char* rex_native_rule_id(int32_t index) {
+  return index < 0 || index >= kRuleCount ? nullptr : kRuleRegistry[index].id;
+}
+int32_t rex_max_axes() { return kMaxAxes; }
+int32_t rex_max_rewrites() { return kMaxSteps; }
+int32_t rex_max_path() { return kMaxPath; }
+int32_t rex_max_expression_nodes() { return kMaxExpressionNodes; }
+int64_t rex_max_applications() { return kMaxApplications; }
+int64_t rex_max_expansions() { return REX_KERNEL_MAX_EXPANSIONS; }
+int32_t rex_max_price_decimals() { return kMaxPriceDecimals; }
+int32_t rex_integer_width_bits() { return REX_KERNEL_INTEGER_WIDTH_BITS; }
 
 int32_t rex_best_first(
     const int64_t* program, int64_t program_len,
-    const int64_t* rewrite_prices,     // kRuleCount values, default_catalogue() order, scaled
+    const char* const* selected_rule_ids, int32_t selected_rule_count,
+    const int64_t* rewrite_prices,     // one scaled exact price per selected stable rule ID
     const int64_t* primitive_prices,   // addition, subtraction, multiplication, exact_division, power, scaled
     int64_t max_expansions, int64_t max_rewrites, int64_t max_nodes, int64_t max_applications,
     RexOutcome* out) {
+  if (out == nullptr) return 2;
   std::memset(out, 0, sizeof(RexOutcome));
   try {
-    if (max_rewrites > kMaxSteps) throw Unsupported{};
+    if (program == nullptr || primitive_prices == nullptr || program_len <= 0 ||
+        max_expansions < 0 || max_rewrites < 0 || max_nodes <= 0 ||
+        max_applications < 0 || selected_rule_count < 0) throw Invalid{};
+    if (max_rewrites > kMaxSteps || max_nodes > kMaxExpressionNodes ||
+        max_applications > kMaxApplications || selected_rule_count > kMaxRules)
+      throw Unsupported{};
+    if (selected_rule_count > 0 && (selected_rule_ids == nullptr || rewrite_prices == nullptr)) throw Invalid{};
+    std::vector<const RuleRegistration*> selected_rules;
+    std::unordered_set<std::string> selected_ids;
+    selected_rules.reserve(static_cast<size_t>(selected_rule_count));
+    for (int i = 0; i < selected_rule_count; ++i) {
+      const char* selected_id = selected_rule_ids[i];
+      const RuleRegistration* registration = find_rule(selected_id);
+      if (registration == nullptr) throw Unsupported{};
+      if (!selected_ids.emplace(selected_id).second) throw Invalid{};
+      selected_rules.push_back(registration);
+    }
     Store store;
     Parser parser{store, program, program + program_len};
     i32 root = parser.expr();
@@ -940,9 +1128,9 @@ int32_t rex_best_first(
         todo.pop_back();
         i32 kids[kMaxAxes + 8];
         int nk = store.children(frame.expr, kids);
-        for (int r = 0; r < kRuleCount && !limit_hit; ++r) {
+        for (int r = 0; r < selected_rule_count && !limit_hit; ++r) {
           candidates.clear();
-          kRules[r](store, frame.expr, candidates);
+          selected_rules[static_cast<size_t>(r)]->apply(store, frame.expr, candidates);
           for (i32 replacement : candidates) {
             if (replacement == frame.expr) continue;
             if (generated >= max_applications) { limit_hit = true; break; }

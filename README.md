@@ -18,9 +18,27 @@ runtime dependencies.
 
 ```sh
 python -m pip install -e '.[test]'
+make -C native
 python -m pytest
 python -m mypy --strict
 ```
+
+The native library is optional for Python-only use. A source checkout
+can load it from `native/build/librex_kernel.so` after `make -C native`.
+To include it in a platform-specific Linux wheel, stage the binary and the ABI
+sources into package data before building the wheel. The wheel is tagged
+`py3-none-<platform>`: the native C ABI is independent of the CPython ABI,
+but the shared object is tied to the build platform and architecture.
+
+```sh
+make -C native install
+python -m pip wheel . --no-deps --wheel-dir dist
+```
+
+The wheel contains the native shared library under
+`gorith_rex/_native/` and the matching C++ source, ABI header, and build
+recipe used by the capability source fingerprint. Set `REX_NATIVE_LIB` to an
+explicit library path when deploying the native binary separately.
 
 A minimal use from Python:
 
@@ -82,8 +100,10 @@ the mathematical expression, rewrite contracts, or evaluation-plan
 representation.
 
 See the [architecture contract](docs/architecture.md), the
-[rewrite-rule concordance](docs/rewrite-catalogue.md), and the
-[gorith integration seam](docs/integration.md).
+[rewrite-rule concordance](docs/rewrite-catalogue.md), the
+[capability manifest contract](docs/capabilities.md), the
+[end-to-end native benchmark report](docs/native-benchmark-report.md), and
+the [gorith integration seam](docs/integration.md).
 
 ## Current built-in rules
 
@@ -94,6 +114,21 @@ extraction, ones-vector reduction, uniform vector-offset distribution, and
 constant-coefficient block splitting. Other rules in `consult.md` remain
 candidates until implemented and tested.
 
+## Optional VectorSum recognitions
+
+The opt-in `vector_sum_catalogue()` adds exact recognizers for scaled
+triangular-number and first-odd-number permutations, repeated periodic blocks
+with a truncated tail, and equal-value multiplicities represented as actual
+multiplicity `DotProduct` nodes with typed source-axis witnesses. The default
+catalogue remains the original ten rules. Runtime native availability is published by `discover_capabilities()` and
+checked against the built-in rule registry. Callers select any ordered subset
+by stable `RuleId` through `catalogue_for()`; the default membership is not
+silently expanded.
+The Python matcher contracts are authoritative, and every native derivation is
+replayed against them before it is accepted. See the [VectorSum section of the
+rewrite concordance](docs/rewrite-catalogue.md#vectorsum-human-recognition-rules)
+for identities, preconditions, limitations, and further candidates.
+
 ## Costs and search
 
 The default optimizer, `optimize`, uses bounded Dijkstra search. Its current
@@ -101,8 +136,13 @@ objective is rewrite cost plus primitive-operation cost. Search limits cap
 expansions, rewrite depth, expression size, and generated applications. An
 incomplete search returns a best-known plan but does not claim a global optimum.
 
-`optimize_native` runs `optimize_best_first` in a native kernel when it can and
-falls back to Python otherwise; build the kernel with `make -C native`. It needs a
+`execute()` reports the engine that actually served a request. Use
+`ExecutionPreference.NATIVE_REQUIRED` to require native execution and receive
+a typed refusal when the request is unsupported; use
+`ExecutionPreference.PREFER_NATIVE` to allow a Python fallback that is
+explicitly marked `ExecutionBackend.PYTHON` with its native refusal reason.
+`optimize_native()` is native-only and raises `NativeExecutionRefused` rather
+than hiding a fallback. Build the kernel with `make -C native`; it requires a
 C++20 compiler and adds no Python dependency.
 
 `optimize_best_first` is an alternative strategy over the same graph, objective,

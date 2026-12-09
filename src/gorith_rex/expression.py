@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from enum import IntEnum
 
 from .domain import (
     Difference,
@@ -10,6 +12,7 @@ from .domain import (
     Expression,
     IntegerLiteral,
     LinearForm,
+    TriangularNumber,
     Power,
     Product,
     Sum,
@@ -51,7 +54,7 @@ def children(expression: Expression) -> tuple[Expression, ...]:
     DotProduct vectors are structured payloads, not scalar expression children;
     their axes and values are inspected by vector-aware rules and interpreters.
     """
-    if isinstance(expression, (IntegerLiteral, DotProduct, VectorSum)):
+    if isinstance(expression, (IntegerLiteral, TriangularNumber, DotProduct, VectorSum)):
         return ()
     if isinstance(expression, Sum):
         return expression.terms
@@ -91,7 +94,7 @@ def replace_at_path(
     replacement: Expression,
 ) -> Expression:
     """Return a copy with exactly one scalar-expression subtree replaced (copy-on-write)."""
-    if not isinstance(replacement, (IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)):
+    if not isinstance(replacement, (IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)):
         raise TypeError("replacement must be an Expression")
     _validate_path(path)
     if not path:
@@ -156,49 +159,100 @@ def render_problem(expression: Expression) -> str:
     return render(expression)
 
 
+class _RenderPrecedence(IntEnum):
+    """Binding strength of the scalar operation represented by rendered syntax."""
+
+    SUM = 1
+    PRODUCT = 2
+    POWER = 3
+    ATOM = 4
+
+
+@dataclass(frozen=True, slots=True)
+class _RenderedExpression:
+    """Rendered syntax paired with its actual scalar binding strength."""
+
+    text: str
+    precedence: _RenderPrecedence
+
+
 def render(expression: Expression) -> str:
     """Render a compact, structurally faithful arithmetic expression."""
+    return _render_expression(expression).text
+
+
+def _render_expression(expression: Expression) -> _RenderedExpression:
     if isinstance(expression, IntegerLiteral):
-        return str(expression.value)
+        return _RenderedExpression(str(expression.value), _RenderPrecedence.ATOM)
+    if isinstance(expression, TriangularNumber):
+        return _RenderedExpression(f"T_{expression.index}", _RenderPrecedence.ATOM)
     if isinstance(expression, DotProduct):
         left_vector, right_vector = expression.aligned_vectors
-        return f"{render_vector(left_vector)} · {render_vector(right_vector)}"
+        return _RenderedExpression(
+            f"{render_vector(left_vector)} · {render_vector(right_vector)}",
+            _RenderPrecedence.PRODUCT,
+        )
     if isinstance(expression, VectorSum):
-        return render_problem(expression)
+        precedence = (
+            _RenderPrecedence.ATOM
+            if isinstance(expression.vector, ShiftedVector)
+            or len(expression.vector.components) == 1
+            else _RenderPrecedence.SUM
+        )
+        return _RenderedExpression(render_problem(expression), precedence)
     if isinstance(expression, Sum):
-        return " + ".join(_render_child(term, parent="sum") for term in expression.terms)
+        return _RenderedExpression(
+            " + ".join(_render_child(term, parent="sum") for term in expression.terms),
+            _RenderPrecedence.SUM,
+        )
     if isinstance(expression, Difference):
-        return (
+        return _RenderedExpression(
             f"{_render_child(expression.minuend, parent='difference-left')} − "
-            f"{_render_child(expression.subtrahend, parent='difference-right')}"
+            f"{_render_child(expression.subtrahend, parent='difference-right')}",
+            _RenderPrecedence.SUM,
         )
     if isinstance(expression, Product):
-        return (
+        return _RenderedExpression(
             f"{_render_child(expression.left, parent='product')} × "
-            f"{_render_child(expression.right, parent='product')}"
+            f"{_render_child(expression.right, parent='product')}",
+            _RenderPrecedence.PRODUCT,
         )
     if isinstance(expression, ExactQuotient):
-        return f"({_render_child(expression.numerator, parent='quotient')}) / ({_render_child(expression.denominator, parent='quotient')})"
+        return _RenderedExpression(
+            f"({_render_child(expression.numerator, parent='quotient')}) / "
+            f"({_render_child(expression.denominator, parent='quotient')})",
+            _RenderPrecedence.PRODUCT,
+        )
     if isinstance(expression, Power):
-        return f"{_render_child(expression.base, parent='power')}^{expression.exponent}"
+        return _RenderedExpression(
+            f"{_render_child(expression.base, parent='power')}^{expression.exponent}",
+            _RenderPrecedence.POWER,
+        )
     raise TypeError(f"unsupported expression type: {type(expression).__name__}")
 
 
 def _render_child(expression: Expression, *, parent: str) -> str:
-    rendered = render(expression)
-    if isinstance(expression, (Sum, Difference, VectorSum)) and parent in {
-        "sum", "product", "power", "quotient", "difference-right",
-    }:
-        return f"({rendered})"
-    if isinstance(expression, Difference) and parent == "difference-left":
-        return f"({rendered})"
-    if isinstance(expression, DotProduct) and parent in {"product", "power"}:
-        return f"({rendered})"
-    if parent == "power" and isinstance(expression, (Product, ExactQuotient, Power)):
-        return f"({rendered})"
-    if parent == "power" and isinstance(expression, IntegerLiteral) and expression.value < 0:
-        return f"({rendered})"
-    return rendered
+    rendered = _render_expression(expression)
+    needs_grouping = (
+        rendered.precedence is _RenderPrecedence.SUM
+        and parent in {"sum", "product", "power", "quotient", "difference-right"}
+    )
+    needs_grouping = needs_grouping or (
+        isinstance(expression, Difference) and parent == "difference-left"
+    )
+    needs_grouping = needs_grouping or (
+        isinstance(expression, DotProduct) and parent in {"product", "power"}
+    )
+    needs_grouping = needs_grouping or (
+        parent == "power"
+        and isinstance(expression, (Product, ExactQuotient, Power))
+    )
+    needs_grouping = needs_grouping or (
+        parent == "power"
+        and isinstance(expression, IntegerLiteral)
+        and expression.value < 0
+    )
+    return f"({rendered.text})" if needs_grouping else rendered.text
 
 
 def _validate_path(path: ExpressionPath) -> None:

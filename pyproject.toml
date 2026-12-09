@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68", "wheel>=0.43"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -19,7 +19,7 @@ test = ["pytest>=8", "mypy>=1.10"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-gorith_rex = ["py.typed", "default-costs.toml"]
+gorith_rex = ["py.typed", "default-costs.toml", "_native/*.so", "_native/*.cpp", "_native/*.h", "_native/Makefile"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

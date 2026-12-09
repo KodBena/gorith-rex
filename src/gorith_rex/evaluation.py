@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol, TypeAlias
+from typing import Protocol, TypeAlias, cast
 
 from .domain import (
     Difference,
@@ -18,6 +18,7 @@ from .domain import (
     ExactQuotient,
     Expression,
     IntegerLiteral,
+    TriangularNumber,
     Power,
     Product,
     Sum,
@@ -100,7 +101,7 @@ class EvaluationTask:
         if not isinstance(self.label, str) or not self.label.strip():
             raise ValueError("evaluation task requires a human-readable label")
         if not isinstance(self.problem, (
-            IntegerLiteral, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
+            IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
         )):
             raise TypeError("evaluation task problem must be an Expression")
 
@@ -171,7 +172,7 @@ class EvaluationPlan:
                 return add_task(node, "Resolve this paired-vector component")
             if isinstance(node, VectorSum):
                 return add_task(node, "Resolve this retained vector sum")
-            if isinstance(node, IntegerLiteral):
+            if isinstance(node, (IntegerLiteral, TriangularNumber)):
                 return EvaluationLiteral(node.value)
             if isinstance(node, Sum):
                 if multiplication_operand:
@@ -270,7 +271,7 @@ def _evaluate_node(node: EvaluationNode, values: dict[str, int]) -> int:
             return values[node.task_id]
         except KeyError as exc:
             raise ValueError(f"unresolved evaluation task {node.task_id!r}") from exc
-    operands = tuple(_evaluate_node(operand, values) for operand in node.operands)
+    operands: tuple[int, ...] = tuple(_evaluate_node(operand, values) for operand in node.operands)
     if node.operator is EvaluationOperator.SUM:
         return sum(operands)
     if node.operator is EvaluationOperator.SUBTRACTION:
@@ -288,7 +289,7 @@ def _evaluate_node(node: EvaluationNode, values: dict[str, int]) -> int:
             raise TypeError("power evaluation is missing its exponent")
         if node.exponent == 0 and base == 0:
             raise ValueError("zero to the zero power is not defined")
-        return base ** node.exponent
+        return cast(int, base ** node.exponent)
     raise TypeError(f"unsupported evaluation operator: {node.operator}")
 
 

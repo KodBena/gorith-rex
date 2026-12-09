@@ -3,10 +3,25 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+import re
 from typing import Protocol
 
 from ..domain import EXPRESSION_TYPES, Expression
 from .witnesses import AlgebraicRewriteWitness, RuleWitness
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class RuleId:
+    """Stable public identity of a built-in rewrite rule."""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or re.fullmatch(r"[a-z][a-z0-9_]*", self.value) is None:
+            raise ValueError("rule IDs must be lowercase ASCII snake_case identifiers")
+
+    def __str__(self) -> str:
+        return self.value
 
 
 @dataclass(frozen=True, slots=True)

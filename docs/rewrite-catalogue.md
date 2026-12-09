@@ -10,10 +10,16 @@ implemented only when it has a precise domain, integral preconditions, a
 registered implementation, and tests. The code and tests—not this summary or
 the consult—are authoritative for executable behaviour.
 
-**Status vocabulary:** **Implemented** means the rule is present in the built-in
-catalogue returned by `default_catalogue()`; **Candidate** means it is not
-implemented. Candidate descriptions are research directions, not endorsements
-or proofs.
+**Status vocabulary:** **Implemented (default)** means the rule is registered
+in `default_catalogue()`; **Implemented (opt-in)** means it is registered in
+a separately named built-in catalogue and must be composed deliberately;
+**Candidate** means no executable implementation is registered. Candidate
+descriptions are research directions, not endorsements or proofs. The default catalogue is a deliberate compatibility boundary: it retains its
+original ten-rule membership. The native ABI v2 registers implementations for
+all fourteen current rules, including the four opt-in VectorSum recognizers.
+An opt-in rule is therefore native-capable without becoming a default rule.
+Native availability is established from the loaded C++ registry and
+differential tests, not inferred from catalogue membership alone.
 
 ## Original catalogue
 
@@ -306,18 +312,229 @@ affected vector side, offset, and axes. Keeping it explicit preserves the
 option to price the distribution as one operation or to inspect its axis-level
 effects later.
 
+
+
+## VectorSum human-recognition rules
+
+These rules operate on a `VectorSum`: an exact integer sum whose components
+retain stable source-axis identities. The arithmetic denotation is
+commutative, but the original vector order and axes remain useful evidence.
+The rules below distinguish three different recognition strategies instead of
+hiding all of them under a generic "sort and simplify" operation.
+
+The four rules are available through the opt-in `vector_sum_catalogue()`.
+Compose them deliberately with the unchanged default catalogue, or select by
+stable rule ID:
+
+```python
+from gorith_rex import RuleId, catalogue_for, default_catalogue
+from gorith_rex.rules import vector_sum_catalogue
+
+catalogue = default_catalogue().extend(*vector_sum_catalogue().rules)
+selected = catalogue_for((
+    RuleId("vector_sum_triangular_recognition"),
+    RuleId("vector_sum_multiplicity_coalescing"),
+))
+```
+
+Native ABI v2 registers all fourteen built-in rule IDs and receives the
+selected IDs explicitly; selection does not depend on registry positions.
+The four recognizers remain opt-in, so the ten-rule default is unchanged.
+Every native step is replayed through the Python rule catalogue and its cost
+is recomputed before the native result is accepted. A native refusal is
+structured and explicit. Use `execute(PREFER_NATIVE)` for a fallback receipt
+or `execute(NATIVE_REQUIRED)` to refuse unsupported requests.
+
+### Scaled triangular-number recognition
+
+**Implemented (opt-in)** · `vector_sum_triangular_recognition`
+
+Recognize any permutation of
+`k, 2k, ..., nk` as `k × T_n`, for non-zero integer `k` and `n >= 3`.
+The matching is by value, not source position: `[2, 1, 3]` is recognized as
+`T_3`, just as `[1, 2, 3]` is. Negative common scales are also exact.
+The typed witness retains the original axis/value pairs, the canonical
+axis-order that corresponds to `k, 2k, ..., nk`, the scale, and any source
+affine offset. This makes the permutation explicit rather than silently
+reordering or erasing its provenance.
+
+The expression language now includes `TriangularNumber(n)`, rendered
+`T_n`, with the exact denotation `n(n+1)/2`. This is a named arithmetic
+family, not a floating-point approximation or an opaque shortcut. Its
+memorized recognition is priced as a rewrite; the provisional default cost
+for that opt-in rule is configurable like the other rewrite costs.
+
+### First-odd-number square recognition
+
+**Implemented (opt-in)** · `vector_sum_odd_square_recognition`
+
+Recognize any permutation of the first `n` odd integers, optionally scaled
+by a non-zero integer `k`, as `k × n²`:
+`1 + 3 + 5 + ... + (2n-1) = n²`. This covers a second common memorized
+series family. The witness records the exact source axes and the canonical
+odd-number order. The result uses the existing `Power` expression node;
+there is no special-case square value type.
+
+### Periodic block and truncated-tail reduction
+
+**Implemented (opt-in)** · `vector_sum_periodic_block_reduction`
+
+Find the shortest non-constant source-order period of length at least two
+that repeats at least twice, with a final incomplete prefix permitted. For
+example, `[1, 2, 1, 2, 1]` becomes
+`2 × (1 + 2) + 1`. The period is deliberately sequence-sensitive; unlike
+triangular recognition, this rule does not treat an arbitrary permutation as
+a repeated block. Its witness records the complete source sequence, shortest
+period, repeat count, tail length, axes, and source offset.
+
+### Multiplicity coalescing
+
+**Implemented (opt-in)** · `vector_sum_multiplicity_coalescing`
+
+Group equal component values by frequency, independently of their positions,
+then represent the compressed sum as an actual `DotProduct`. For example,
+`[1, 2, 1, 2, 1]` becomes `[3 2] · [1 2]`: the first vector contains
+multiplicities and the second contains the corresponding distinct values.
+Their shared fresh axis identities pair each multiplicity with exactly one
+value. The typed witness records both sides of that mapping: every original
+source axis belongs to exactly one value group, and each group identifies its
+coordinate in the compressed dot product.
+
+This is different from periodic-block reduction: multiplicity coalescing
+intentionally forgets source order in the arithmetic representation, while
+periodic reduction depends on it. The rule is useful when repeated values are
+visually distributed rather than adjacent. It is also the direct algebraic
+form of counting frequencies and taking their dot product with the distinct
+values.
+
+### Recognition boundary and further candidates
+
+A separate permutation/sort rewrite is not implemented or needed for these
+cases. The triangular and odd-square recognizers match the complete value set
+directly and attach the canonical axis permutation to their witnesses.
+Emitting an intermediate sorted vector would add a search edge and another
+presentation step without adding mathematical information. Periodic
+recognition, by contrast, must preserve source order, so its matcher is
+separate.
+
+The current domain is exact integer arithmetic: `VectorSum` components are
+integers, not symbolic variables. Therefore a numeric prefix can be recognized
+and a numeric tail retained, but a sequence such as
+`1 + 2 + 1 + 2 + 1 + b + c + d` cannot yet carry symbolic `b`, `c`, and
+`d` as vector components. Adding symbolic arithmetic would require an
+explicit typed symbolic domain and corresponding interpretation, cost, and
+rewrite contracts; silently treating unknown symbols as integers would be
+dishonest.
+
+General collection of like terms across arbitrary `Sum` and other expression
+nodes is intentionally not folded into this integer-vector rule. Such a rule
+needs a typed equivalence relation for terms, a coefficient domain, and
+witnesses that preserve the source-term partition. This implementation is
+recursive only in the optimizer's existing sense: `applications_for` visits
+every expression-tree subnode, so a `VectorSum` nested in a larger expression
+can be coalesced; the rule itself remains a one-step transformation of one
+integer-valued `VectorSum`. Its `DotProduct` result then re-enters ordinary
+optimizer search and can be considered by other rules.
+
+The following are separate proposals. None is implemented by the current
+four-rule consolidation, and each requires its own mathematical contract,
+witness design, adversarial tests, and review.
+
+### General finite arithmetic progressions
+
+**Candidate — not implemented**
+
+Recognize a complete finite progression
+`a, a+d, a+2d, ..., a+(n-1)d` and apply the exact endpoint-average identity
+`n × (first + last) / 2`. The matcher must prove that every expected value
+occurs exactly once; a permutation may be accepted only by complete multiset
+matching. The witness must retain the canonical index-to-original-axis map.
+Negative differences are valid. The numerator's divisibility by two must be
+proved before constructing an integer expression. Constant progressions,
+singletons, and two-term inputs are degenerate cases and should be handled
+separately rather than confused with the general recognizer. Scaled triangular
+recognition is a special case, not a reason to create a separate sort rewrite.
+
+### Binomial basis and hockey-stick identities
+
+**Candidate — not implemented**
+
+Recognize complete consecutive runs of binomial coefficients and use an
+exact hockey-stick identity, for example
+`Σ[j=r..n] C(j, r) = C(n+1, r+1)`. The witness must establish the common
+lower index, upper index, coefficient order, and complete interval. A typed
+`BinomialCoefficient(n, r)` expression node is worth considering only if
+retaining that mathematical family improves subsequent rule matching or
+human evaluation; an opaque closed-form shortcut is not sufficient.
+
+### Power sums and Faulhaber families
+
+**Candidate — not implemented**
+
+Investigate exact finite families such as `1² + ... + n²`,
+`1³ + ... + n³`, and higher powers. The matcher must prove the complete
+index pattern and exact exponent; it must not infer a family from an arbitrary
+short prefix that happens to agree with a polynomial formula. Candidate
+representations include existing arithmetic nodes or typed named family nodes
+when the name preserves useful mathematical structure. Every formula must
+remain exact over the declared integer domain.
+
+### Geometric and figurate-number families
+
+**Candidate — not implemented**
+
+Investigate finite geometric series and figurate families, including
+tetrahedral and polygonal numbers. Handle ratio-one, zero-ratio, negative-ratio,
+and other degenerate cases separately. Use exact integer arithmetic and prove
+the complete finite pattern before applying any closed form. Named expression
+nodes are candidates only where they preserve an actually useful recognized
+family rather than hiding a long expansion.
+
+### General collection of like terms over arbitrary Sum nodes
+
+**Candidate — not implemented**
+
+The VectorSum multiplicity rule is intentionally limited to integer-valued
+vector components. General collection over arbitrary `Sum` nodes requires a
+typed term-equivalence relation, a coefficient domain, and typed witnesses
+that preserve the exact partition of source terms. Structural equality is a
+safe initial equivalence for symbolic expressions; equality of evaluated
+integer values is not a general symbolic-equivalence contract. The example
+`1 + 2 + 1 + 2 + 1 + b + c + d` requires a genuine symbolic expression
+domain with its own interpretation, coefficient rules, and cost contracts.
+Do not smuggle symbolic terms into the current integer-only vector domain.
+
+### Recognition versus generic sorting
+
+**Candidate disposition — do not add a generic sort/permutation rewrite**
+
+Do not add an independent generic sort/permutation edge where a family
+recognizer can match a complete value multiset directly and retain its
+canonical axis mapping in the witness. Triangular and odd-square recognition
+already follow this form. Periodic recognition is fundamentally different:
+its predicate is source-order-sensitive, so it must retain the original
+sequence and axis order.
+
+
+
 ## Cost and calibration notes
 
 The intended cost model prices rewrite applications and primitive arithmetic
 operations, with costs potentially depending on the full application context.
-Primitive operation sites retain expression path, vector axis, and vector side;
+Rewrite-application prices remain separate from primitive addition,
+subtraction, multiplication, exact division, and power prices. Primitive
+operation sites retain expression path, vector axis, and vector side;
 shifted-vector construction is exposed as per-axis addition. This permits later
 models to price transposition per axis or estimate addition effort from operand
 digits and carry propagation without changing the domain or optimizer.
 
-The packaged default profile is provisional relative effort, not measured
-calculator behaviour. Do not treat its numbers as facts, fixed priorities, or
-evidence that one rule is intrinsically better. The current search objective
+The packaged `provisional-relative-effort-v3` profile includes every
+registered rule, including the four opt-in VectorSum rules, plus all five
+primitive operation prices. Its identity/version changes when the contents
+change. The prices are provisional relative-effort weights, not empirical
+measurements of human performance or measured calculator behaviour. Do not
+treat the numbers as facts, fixed priorities, or evidence that one rule is
+intrinsically better. The current search objective
 does not yet assign a separate price to working-memory occupancy or evaluation
 task scheduling; the evaluation plan preserves that information for a future
 interpreter.

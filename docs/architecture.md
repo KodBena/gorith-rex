@@ -14,15 +14,18 @@ repository's ADR-0000 and ADR-0012.
 ## Arithmetic syntax as an initial algebra
 
 The immutable `Expression` sum type is the syntax of the arithmetic language.
-Its constructors include integer literals, paired-vector dot products, vector
-sums, ordinary sums, differences, products, exact quotients, and powers. The
+Its constructors include integer literals, named triangular numbers, paired-vector
+dot products, vector sums, ordinary sums, differences, products, exact quotients,
+and powers. The
 constructors preserve structure rather than normalizing expressions to their
 integer denotation.
 
-`ExpressionAlgebra[T]` describes an interpretation of every constructor.
-`fold_expression` is its catamorphism: a caller supplies an algebra and the
-same syntax can be interpreted as an exact integer, a node count, a rendering,
-or another derived view. `expression_value` is the exact-integer
+`ExpressionAlgebra[T]` describes an interpretation of every constructor,
+including a distinct triangular-number case rather than flattening that
+memorized expression into an integer-literal case. `fold_expression` is its
+catamorphism: a caller supplies an algebra and the same syntax can be
+interpreted as an exact integer, a node count, a rendering, or another derived
+view. `expression_value` is the exact-integer
 interpretation.
 
 `fold_expression` accepts an optional `ExpressionMemo` that recalls and
@@ -367,38 +370,42 @@ contract:
   re-costed exactly. For a model that declares nothing it costs every state
   exactly.
 
-### Native accelerator
+### Native accelerator and published capabilities
 
-`optimize_native` runs `optimize_best_first` through a C++20 kernel
-(`native/rex_kernel.cpp`, loaded with `ctypes`) when the request is one the
-kernel mirrors, and otherwise falls back to the Python strategy. The kernel is an
-accelerator and never a second source of truth. It proposes a derivation as
-`(rule, application index, path)` steps; Python replays each step through the
-typed rules, rebuilds the `RewritePlan`, recomputes its cost, and raises
-`NativeKernelMismatch` on any disagreement. A kernel defect can therefore cost
-optimality but cannot return an invalid plan.
+The C++20 kernel is a candidate generator for the best-first strategy, not an
+independent source of truth. It proposes a derivation as stable rule IDs,
+application indices, and expression paths. Python replays every proposed
+application against the selected typed catalogue, rebuilds the
+`RewritePlan`, recomputes exact costs, and checks the search result before it
+is accepted. A native defect can therefore damage search quality, but it
+cannot cause an unverified plan to be returned.
 
-Scope. The kernel serves the default catalogue and a flat `CostProfile` (one
-price per rule and per primitive kind), with exact integer arithmetic: prices
-with at most nine decimals, values within 64 bits. Anything else, including a
-custom catalogue, any other `CostModel`, or overflow, makes `native_search`
-return `None` and `optimize_native` use Python. Prices are scaled to integers, so
-sums and ties are exactly those of the `Decimal` arithmetic.
+Execution policy is explicit. `execute(..., preference=NATIVE_REQUIRED)`
+raises `NativeExecutionRefused` when the request cannot be served natively.
+`PREFER_NATIVE` returns a Python execution receipt carrying the exact native
+refusal, and `PYTHON_ONLY` makes no native attempt. The receipt identifies the
+backend that actually served the request. Unsupported selected rules are
+refused; the kernel never silently drops one to make a request appear
+supported.
 
-Equivalence is the contract. For every input the kernel serves, the plan, the
-counters, and the stop reason are identical to `optimize_best_first`, including the
-off-by-one at an exact application budget. `tests/test_native.py` enforces this on
-real instances, on random forms and cost tables, on every limit, and on
-hand-built expressions that reach shifted vectors and every node kind. A change to
-a default rule's Python behaviour must be mirrored in the kernel in the same
-change.
+Native availability is a runtime capability, not an architectural assumption
+to be copied into prose. The built-in rule registry
+(`RULE_DEFINITIONS`, including each definition's `native_expected` contract)
+owns stable rule metadata and the expected native-registration set.
+`discover_capabilities()` reads the loaded kernel's actual exported rule IDs,
+ABI facts, and limits; when a kernel is present, it checks the actual ID set
+against that registry contract and fails on drift. It then publishes the
+versioned `CapabilityManifest`. Consumers should inspect that manifest for
+the installed engine's actual capabilities. The canonical schema and field
+semantics are documented in [`docs/capabilities.md`](capabilities.md); this
+architecture chapter deliberately does not maintain a second availability
+table or a separate statement of which catalogue is native.
 
-Non-flat cost models are outside the kernel today. A flat profile prices an
-expression from operation counts per node kind, which the kernel caches
-structurally. A model whose prices depend on operand size, digits, or site needs
-the kernel to carry operands, and a non-local model needs the extended search
-state described above; both are separate work.
-
+The public ABI and wire representation are versioned contracts. Changes to
+their layout or meaning require the corresponding version change and
+differential verification. The C++ layer remains an accelerator behind the
+typed Python boundary, rather than a second implementation authority.
+ 
 ## Presentation
 
 The original `DotProduct` problem is rendered as two aligned square-bracket
