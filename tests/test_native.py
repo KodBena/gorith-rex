@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import random
 from decimal import Decimal
+from dataclasses import dataclass
 from unittest.mock import patch
 from pathlib import Path
 
@@ -560,6 +561,87 @@ def test_native_composes_a_rewrite_that_introduces_vector_sum_with_later_recogni
         "vector_sum_triangular_recognition",
     )
     assert receipt.result.plan.result == TriangularNumber(3)
+
+
+@pytest.mark.parametrize(
+    ("expression", "rule_id"),
+    [
+        (VectorSum(Vector.from_values((1, 2, 4))), "vector_sum_triangular_recognition"),
+        (VectorSum(Vector.from_values((1, 3, 7))), "vector_sum_odd_square_recognition"),
+        (VectorSum(Vector.from_values((1, 2, 2, 1))), "vector_sum_periodic_block_reduction"),
+        (VectorSum(Vector.from_values((1, 2, 3))), "vector_sum_multiplicity_coalescing"),
+    ],
+)
+def test_native_non_applicability_matches_python_without_fallback(
+    expression,
+    rule_id: str,
+    native_library: ctypes.CDLL,
+) -> None:
+    catalogue = catalogue_for((RuleId(rule_id),))
+    profile = _vector_rule_profile(rule_id, catalogue)
+    limits = SearchLimits(max_expansions=100, max_rewrites=2, max_applications=1_000)
+    with patch("gorith_rex.native.load_native_library", return_value=native_library):
+        receipt = execute(
+            expression,
+            catalogue,
+            profile,
+            limits=limits,
+            preference=ExecutionPreference.NATIVE_REQUIRED,
+        )
+    python = optimize_best_first(expression, catalogue, profile, limits)
+    assert receipt.backend is ExecutionBackend.NATIVE
+    assert receipt.native_refusal is None
+    assert receipt.result.plan.steps == ()
+    _assert_same_search(receipt.result, python)
+
+
+@dataclass(frozen=True, slots=True)
+class _ImpostorOnesRule:
+    """A Python implementation that reuses a registered ID but is not that rule."""
+
+    @property
+    def rule_id(self) -> str:
+        return "ones_vector_reduction"
+
+    def candidates(self, expression):  # type: ignore[no-untyped-def]
+        return ()
+
+
+def test_native_refuses_custom_implementation_that_reuses_a_builtin_rule_id(
+    native_library: ctypes.CDLL,
+) -> None:
+    catalogue = RewriteCatalogue((_ImpostorOnesRule(),))
+    profile = make_cost_profile(
+        catalogue,
+        identity="impostor-rule:v1",
+        rewrite_prices={RuleId("ones_vector_reduction"): Decimal("0.25")},
+        primitive_prices={
+            PrimitiveKind.ADDITION: Decimal("1"),
+            PrimitiveKind.SUBTRACTION: Decimal("1"),
+            PrimitiveKind.MULTIPLICATION: Decimal("1"),
+            PrimitiveKind.EXACT_DIVISION: Decimal("1"),
+            PrimitiveKind.POWER: Decimal("1"),
+        },
+    )
+    expression = VectorSum(Vector.from_values((1, 1, 1)))
+    with patch("gorith_rex.native.load_native_library", return_value=native_library):
+        receipt = execute(
+            expression,
+            catalogue,
+            profile,
+            preference=ExecutionPreference.PREFER_NATIVE,
+        )
+        with pytest.raises(NativeExecutionRefused) as refused:
+            execute(
+                expression,
+                catalogue,
+                profile,
+                preference=ExecutionPreference.NATIVE_REQUIRED,
+            )
+    assert receipt.backend is ExecutionBackend.PYTHON
+    assert receipt.native_refusal is not None
+    assert receipt.native_refusal.reason is NativeDeclineReason.UNREGISTERED_RULE_IMPLEMENTATION
+    assert refused.value.refusal.reason is NativeDeclineReason.UNREGISTERED_RULE_IMPLEMENTATION
 
 
 def test_native_accepts_triangular_number_wire_node(

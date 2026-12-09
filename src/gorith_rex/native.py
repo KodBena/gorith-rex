@@ -46,6 +46,7 @@ from .optimizer import (
     optimize,
 )
 from .rules.api import RewriteCatalogue, applications_for
+from .rules.registry import RULE_DEFINITIONS
 
 ABI_VERSION = 2
 WIRE_FORMAT_VERSION = 2
@@ -81,6 +82,7 @@ class NativeDeclineReason(StrEnum):
     LIBRARY_UNAVAILABLE = "library_unavailable"
     ABI_MISMATCH = "abi_mismatch"
     RULE_UNAVAILABLE = "rule_unavailable"
+    UNREGISTERED_RULE_IMPLEMENTATION = "unregistered_rule_implementation"
     COST_MODEL_UNSUPPORTED = "cost_model_unsupported"
     COST_PROFILE_INCOMPLETE = "cost_profile_incomplete"
     COST_PRECISION = "cost_precision"
@@ -527,6 +529,24 @@ def _limit_refusal(limits: SearchLimits, info: NativeKernelInfo) -> NativeRefusa
     return None
 
 
+def _unregistered_rule_implementations(catalogue: RewriteCatalogue) -> tuple[str, ...]:
+    """Reject custom implementations even when they impersonate a built-in ID."""
+    definitions = {
+        definition.rule_id.value: definition
+        for definition in RULE_DEFINITIONS
+    }
+    rejected: list[str] = []
+    for rule in catalogue.rules:
+        definition = definitions.get(rule.rule_id)
+        if definition is None:
+            rejected.append(rule.rule_id)
+            continue
+        registered = definition.factory()
+        if type(rule) is not type(registered) or rule != registered:
+            rejected.append(rule.rule_id)
+    return tuple(rejected)
+
+
 def _native_attempt(
     expression: Expression,
     catalogue: RewriteCatalogue,
@@ -563,6 +583,12 @@ def _native_attempt(
         )
     if len(set(rule_ids)) != len(rule_ids):
         return NativeRefusal(NativeDeclineReason.RULE_UNAVAILABLE, "selected catalogue contains duplicate rule IDs")
+    unregistered = _unregistered_rule_implementations(catalogue)
+    if unregistered:
+        return NativeRefusal(
+            NativeDeclineReason.UNREGISTERED_RULE_IMPLEMENTATION,
+            f"native execution only accepts registered built-in implementations: {', '.join(unregistered)}",
+        )
 
     limit_refusal = _limit_refusal(limits, info)
     if limit_refusal is not None:
