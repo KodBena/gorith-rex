@@ -595,6 +595,46 @@ def test_native_non_applicability_matches_python_without_fallback(
     _assert_same_search(receipt.result, python)
 
 
+@pytest.mark.parametrize(
+    ("expression", "rule_id"),
+    [
+        (VectorSum(Vector.from_values((1, 2, 3))), "vector_sum_triangular_recognition"),
+        (VectorSum(Vector.from_values((1, 3, 5))), "vector_sum_odd_square_recognition"),
+        (VectorSum(Vector.from_values((1, 2, 1, 2))), "vector_sum_periodic_block_reduction"),
+        (VectorSum(Vector.from_values((1, 2, 1, 3))), "vector_sum_multiplicity_coalescing"),
+    ],
+)
+@pytest.mark.parametrize(
+    "limits",
+    [
+        SearchLimits(max_expansions=0, max_rewrites=2, max_applications=100),
+        SearchLimits(max_expansions=1, max_rewrites=2, max_applications=100),
+        SearchLimits(max_expansions=100, max_rewrites=0, max_applications=100),
+        SearchLimits(max_expansions=100, max_rewrites=2, max_applications=0),
+    ],
+)
+def test_native_vector_sum_rules_match_python_at_search_budget_boundaries(
+    expression,
+    rule_id: str,
+    limits: SearchLimits,
+    native_library: ctypes.CDLL,
+) -> None:
+    catalogue = catalogue_for((RuleId(rule_id),))
+    profile = _vector_rule_profile(rule_id, catalogue)
+    with patch("gorith_rex.native.load_native_library", return_value=native_library):
+        receipt = execute(
+            expression,
+            catalogue,
+            profile,
+            limits=limits,
+            preference=ExecutionPreference.NATIVE_REQUIRED,
+        )
+    python = optimize_best_first(expression, catalogue, profile, limits)
+    assert receipt.backend is ExecutionBackend.NATIVE
+    assert receipt.native_refusal is None
+    _assert_same_search(receipt.result, python)
+
+
 @dataclass(frozen=True, slots=True)
 class _ImpostorOnesRule:
     """A Python implementation that reuses a registered ID but is not that rule."""
