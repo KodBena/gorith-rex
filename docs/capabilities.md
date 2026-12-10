@@ -15,6 +15,13 @@ checkout. When a native library is loaded, `binary_sha256` identifies the
 actual library file. `package_version`, ABI version, and wire-format version
 are reported separately; they are not substitutes for the content identity.
 
+The native expansion budget is capped at `2**53 - 1`, even though the C
+ABI carries the value in a signed 64-bit integer. The capability manifest is
+JSON consumed by JavaScript clients, whose `number` type cannot represent
+larger integers exactly. The C++ kernel enforces the same ceiling and refuses
+a larger request; the advertised capability therefore stays lossless across
+the Python, C ABI, JSON, and browser boundaries.
+
 ## Rule entries
 
 Each rule entry contains:
