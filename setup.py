@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 from setuptools import Distribution, setup
@@ -27,13 +28,16 @@ class LocalNativeBuildPy(build_py):
 
     def _build_native_kernel_locally(self) -> None:
         if sys.platform != "linux":
-            self.announce(
-                "gorith-rex native build skipped: automatic native packaging is currently Linux-only",
-                level=2,
+            warnings.warn(
+                "gorith-rex native build skipped: automatic native packaging is currently Linux-only; "
+                "Python strategies remain available, but native-required execution will be unavailable",
+                RuntimeWarning,
+                stacklevel=2,
             )
             return
 
-        make = shutil.which(os.environ.get("MAKE", "make"))
+        make_words = shlex.split(os.environ.get("MAKE", "make"))
+        make = shutil.which(make_words[0]) if make_words else None
         configured_cxx = os.environ.get("CXX")
         if configured_cxx:
             compiler_words = shlex.split(configured_cxx)
@@ -52,11 +56,12 @@ class LocalNativeBuildPy(build_py):
                 missing.append("make")
             if compiler is None:
                 missing.append("a C++20 compiler (g++, c++, or clang++)")
-            self.announce(
+            warnings.warn(
                 "gorith-rex native build skipped; missing " + " and ".join(missing)
                 + ". The Python optimizer remains available, but native-required "
                   "execution will be unavailable.",
-                level=2,
+                RuntimeWarning,
+                stacklevel=2,
             )
             return
 
@@ -71,10 +76,10 @@ class LocalNativeBuildPy(build_py):
         environment["CXX"] = configured_cxx
         self.announce(
             "building gorith-rex native kernel locally with " + configured_cxx,
-            level=2,
+            level=1,
         )
         subprocess.run(
-            [make, "-C", str(native_source), "install"],
+            [make, *make_words[1:], "-C", str(native_source), "install"],
             check=True,
             env=environment,
         )
