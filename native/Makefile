@@ -11,14 +11,14 @@
 #   REX_NATIVE_LIB=native/build/librex_kernel_asan.so python -m pytest tests/test_native.py
 CXX ?= g++
 CC ?= cc
-CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -fPIC
+CXXFLAGS ?= -O2 -Wall -Wextra -Wpedantic
 PACKAGE_NATIVE_DIR := ../src/gorith_rex/_native
 
 all: build/librex_kernel.so
 
 build/librex_kernel.so: rex_kernel.cpp rex_kernel.h
 	mkdir -p build
-	$(CXX) $(CXXFLAGS) -shared -o $@ $<
+	$(CXX) $(CXXFLAGS) -std=c++20 -fPIC -shared -o $@ $<
 
 install: build/librex_kernel.so
 	mkdir -p $(PACKAGE_NATIVE_DIR)
@@ -30,7 +30,7 @@ header-check: rex_kernel.h
 
 asan: rex_kernel.cpp rex_kernel.h
 	mkdir -p build
-	$(CXX) -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fPIC -shared -o build/librex_kernel_asan.so $<
+	$(CXX) $(CXXFLAGS) -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fPIC -shared -o build/librex_kernel_asan.so $<
 
 clean:
 	rm -rf build $(PACKAGE_NATIVE_DIR)

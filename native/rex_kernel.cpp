@@ -1056,6 +1056,7 @@ int32_t rex_best_first(
     if (program == nullptr || primitive_prices == nullptr || program_len <= 0 ||
         max_expansions < 0 || max_rewrites < 0 || max_nodes <= 0 ||
         max_applications < 0 || selected_rule_count < 0) throw Invalid{};
+    if (max_expansions > REX_KERNEL_MAX_EXPANSIONS) throw Unsupported{};
     if (max_rewrites > kMaxSteps || max_nodes > kMaxExpressionNodes ||
         max_applications > kMaxApplications || selected_rule_count > kMaxRules)
       throw Unsupported{};

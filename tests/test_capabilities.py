@@ -177,7 +177,7 @@ def test_capability_manifest_is_json_serializable_and_runtime_derived_from_nativ
     assert manifest.native.limits.max_rewrites == 64
     assert manifest.native.limits.max_path == 32
     assert manifest.native.limits.max_price_decimals == 9
-    assert manifest.native.limits.max_expansions == (1 << 63) - 1
+    assert manifest.native.limits.max_expansions == (1 << 53) - 1
     assert manifest.native.limits.integer_width_bits == 64
 
     encoded = json.dumps(manifest.to_dict(), sort_keys=True)

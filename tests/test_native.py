@@ -289,7 +289,7 @@ class _ScriptedKernel:
         self.rex_max_path = _ScriptedFunction(lambda: 32)
         self.rex_max_expression_nodes = _ScriptedFunction(lambda: 1_000_000)
         self.rex_max_applications = _ScriptedFunction(lambda: (1 << 31) - 1)
-        self.rex_max_expansions = _ScriptedFunction(lambda: (1 << 63) - 1)
+        self.rex_max_expansions = _ScriptedFunction(lambda: (1 << 53) - 1)
         self.rex_max_price_decimals = _ScriptedFunction(lambda: 9)
         self.rex_integer_width_bits = _ScriptedFunction(lambda: 64)
         self.rex_best_first = _ScriptedFunction(self._run)
@@ -690,3 +690,45 @@ def test_native_accepts_triangular_number_wire_node(
     native = native_search(TriangularNumber(3), default_catalogue(), cost_profile, library=native_library)
     python = optimize_best_first(TriangularNumber(3), default_catalogue(), cost_profile)
     _assert_same_search(native, python)
+
+
+def test_native_expansion_limit_is_javascript_safe_and_enforced(
+    native_library: ctypes.CDLL,
+    cost_profile: CostProfile,
+) -> None:
+    from gorith_rex.capabilities import discover_capabilities
+
+    maximum = (1 << 53) - 1
+    info = inspect_native_kernel(native_library)
+    assert info is not None
+    assert info.max_expansions == maximum
+
+    with patch("gorith_rex.capabilities.load_native_library", return_value=native_library):
+        manifest = discover_capabilities().to_dict()
+    native = manifest["native"]
+    assert isinstance(native, dict)
+    limits = native["limits"]
+    assert isinstance(limits, dict)
+    assert limits["max_expansions"] == maximum
+    search_limits = manifest["search_limits"]
+    assert isinstance(search_limits, dict)
+    assert search_limits["native_max_expansions"] == maximum
+
+    expression = _expression(REAL_FORMS[0])
+    too_large = SearchLimits(max_expansions=maximum + 1)
+    with patch("gorith_rex.native.load_native_library", return_value=native_library):
+        with pytest.raises(NativeExecutionRefused) as refused:
+            execute(
+                expression,
+                default_catalogue(),
+                cost_profile,
+                limits=too_large,
+                preference=ExecutionPreference.NATIVE_REQUIRED,
+            )
+    assert refused.value.refusal.reason is NativeDeclineReason.SEARCH_LIMIT
+
+
+def test_native_kernel_with_expansion_limit_outside_public_json_domain_is_rejected() -> None:
+    scripted = _ScriptedKernel(_scripted_outcome(0, 0, (), 1, 2))
+    scripted.rex_max_expansions = _ScriptedFunction(lambda: (1 << 63) - 1)
+    assert inspect_native_kernel(scripted) is None  # type: ignore[arg-type]
