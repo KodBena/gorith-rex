@@ -58,6 +58,8 @@ _MAX_EXPRESSION_NODES = 1_000_000
 _MAX_APPLICATIONS = (1 << 31) - 1
 _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
+# The public capability manifest is JSON consumed by JavaScript clients.
+_MAX_EXPANSIONS = (1 << 53) - 1
 _PRIMITIVE_ORDER = (
     PrimitiveKind.ADDITION,
     PrimitiveKind.SUBTRACTION,
@@ -292,7 +294,7 @@ def _compatible_info(info: NativeKernelInfo) -> bool:
         and info.max_price_decimals <= _MAX_PRICE_DECIMALS
         and info.max_expression_nodes <= _MAX_EXPRESSION_NODES
         and info.max_applications <= _MAX_APPLICATIONS
-        and info.max_expansions <= _INT64_MAX
+        and info.max_expansions <= _MAX_EXPANSIONS
         and info.integer_width_bits == 64
     )
 
