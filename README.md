@@ -23,22 +23,29 @@ python -m pytest
 python -m mypy --strict
 ```
 
-The native library is optional for Python-only use. A source checkout
-can load it from `native/build/librex_kernel.so` after `make -C native`.
-To include it in a platform-specific Linux wheel, stage the binary and the ABI
-sources into package data before building the wheel. The wheel is tagged
-`py3-none-<platform>`: the native C ABI is independent of the CPython ABI,
-but the shared object is tied to the build platform and architecture.
+The native library is optional for Python-only use. On Linux, the normal
+package build automatically compiles the C++20 kernel locally when `make`
+and a C++20 compiler (`g++`, `c++`, or `clang++`) are available. The build
+stages the resulting shared library and the matching C++ source, ABI header,
+and Makefile into `gorith_rex/_native/`; no separate staging command is
+required. The wheel is tagged `py3-none-<platform>`: the native C ABI is
+independent of the CPython ABI, while the shared object is tied to the build
+platform and architecture.
+
+Build a wheel directly from this checkout:
 
 ```sh
-make -C native install
 python -m pip wheel . --no-deps --wheel-dir dist
 ```
 
-The wheel contains the native shared library under
-`gorith_rex/_native/` and the matching C++ source, ABI header, and build
-recipe used by the capability source fingerprint. Set `REX_NATIVE_LIB` to an
-explicit library path when deploying the native binary separately.
+This compiles the binary on the machine performing the package build. It
+does not download or use a GitHub-built wheel. If the Linux build lacks
+`make` or a C++20 compiler, package construction reports that native
+compilation was skipped and keeps the Python optimizer installable;
+native-required execution then remains unavailable. A source checkout can
+still build the kernel explicitly with `make -C native`, which places it at
+`native/build/librex_kernel.so`. Set `REX_NATIVE_LIB` only when deploying
+a separately built library outside the package's normal `_native` location.
 
 A minimal use from Python:
 
