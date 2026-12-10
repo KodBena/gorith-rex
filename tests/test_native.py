@@ -726,3 +726,9 @@ def test_native_expansion_limit_is_javascript_safe_and_enforced(
                 preference=ExecutionPreference.NATIVE_REQUIRED,
             )
     assert refused.value.refusal.reason is NativeDeclineReason.SEARCH_LIMIT
+
+
+def test_native_kernel_with_expansion_limit_outside_public_json_domain_is_rejected() -> None:
+    scripted = _ScriptedKernel(_scripted_outcome(0, 0, (), 1, 2))
+    scripted.rex_max_expansions = _ScriptedFunction(lambda: (1 << 63) - 1)
+    assert inspect_native_kernel(scripted) is None  # type: ignore[arg-type]
