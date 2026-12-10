@@ -149,6 +149,10 @@ class NativeKernelInfo:
             self.max_applications, self.max_expansions, self.integer_width_bits,
         )):
             raise ValueError("native kernel limits must be positive")
+        if self.max_expansions > _MAX_EXPANSIONS:
+            raise NativeKernelMismatch(
+                "native max_expansions exceeds the JavaScript-safe capability contract"
+            )
         if self.max_price_decimals < 0:
             raise ValueError("native kernel price precision must be non-negative")
 
