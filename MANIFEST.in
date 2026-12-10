@@ -1,0 +1,3 @@
+include native/Makefile
+include native/rex_kernel.cpp
+include native/rex_kernel.h
