@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 from ..domain import AxisId, Expression, IntegerLiteral, Power, Product, VectorSum
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .vector_sum_support import vector_sum_source_components, vector_sum_source_offset
 from .witnesses import VectorSumOddSquareWitness
 
@@ -52,4 +54,5 @@ class VectorSumOddSquareRecognitionRule:
             f"Recognize a permutation of {scale} × the first {count} odd integers as "
             f"{scale} × {count}².",
             witness,
+            footprint=whole_envelope_footprint("The complete axis permutation is recognized as one scalar square expression."),
         ),)

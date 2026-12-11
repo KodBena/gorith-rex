@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..domain import AxisId, Expression, IntegerLiteral, Product, VectorSum
 from ..expression import make_sum
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .vector_sum_support import (
     select_vector_axes,
     vector_sum_source_components,
@@ -57,6 +59,7 @@ class VectorSumPeriodicBlockReductionRule:
             f"Factor {repetitions} repetitions of the shortest period "
             f"({period_length} terms), retaining a {tail_length}-term tail.",
             witness,
+            footprint=whole_envelope_footprint("Repeated source blocks are compressed into a multiplier and optional tail; the whole vector-sum expression is the honest coarse region."),
         ),)
 
 

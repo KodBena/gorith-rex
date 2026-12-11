@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..domain import AxisId, DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, Vector, VectorComponent
 from ..expression import make_product, make_sum
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .witnesses import RadixDigitTransposeWitness
 
 
@@ -68,6 +70,7 @@ class RadixDigitTransposeRule:
                     RadixDigitTransposeWitness(
                         base, expression.left.axes, tuple(range(max_positions - 1, -1, -1)),
                     ),
+                    footprint=whole_envelope_footprint("Coefficient digits are expanded and regrouped across all source axes by radix position."),
                 ))
             return tuple(vector_candidates)
 
@@ -111,5 +114,6 @@ class RadixDigitTransposeRule:
             scalar_candidates.append(RuleCandidate(
                 make_sum(tuple(scalar_blocks)),
                 f"Expand coefficients in base {base} and group equal digit positions.",
+                footprint=whole_envelope_footprint("All scalar coefficients are digit-expanded and regrouped by radix position."),
             ))
         return tuple(scalar_candidates)

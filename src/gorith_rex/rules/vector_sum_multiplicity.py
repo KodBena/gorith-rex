@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 from ..domain import AxisId, DotProduct, Expression, Vector, VectorComponent, VectorSum
 from .api import RuleCandidate
+from .provenance import LocalizedCorrespondence, LocalizedFootprint, VectorAxisAddress, VectorRole
+
 from .vector_sum_support import vector_sum_source_components, vector_sum_source_offset
 from .witnesses import VectorSumMultiplicityWitness, VectorSumValueGroup
 
@@ -48,4 +50,11 @@ class VectorSumMultiplicityCoalescingRule:
             DotProduct(multiplicities, distinct_values),
             "Coalesce equal vector-sum components into a multiplicity dot product.",
             witness,
+            footprint=LocalizedFootprint(tuple(
+                LocalizedCorrespondence(
+                    tuple(VectorAxisAddress((), VectorRole.VECTOR, axis) for axis in group.axes),
+                    (VectorAxisAddress((), VectorRole.LEFT, group.coalesced_axis), VectorAxisAddress((), VectorRole.RIGHT, group.coalesced_axis)),
+                )
+                for group in groups
+            )),
         ),)

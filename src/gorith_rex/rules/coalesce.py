@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..domain import AxisId, DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, VectorSum
 from ..expression import make_product, make_sum
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .witnesses import EqualCoefficientCoalescingWitness
 
 
@@ -57,6 +59,7 @@ class EqualCoefficientCoalescingRule:
                     EqualCoefficientCoalescingWitness(
                         coefficient, grouped_axes, remaining_axes, source_offset,
                     ),
+                    footprint=whole_envelope_footprint("Equal coefficient axes are aggregated into a scaled vector sum while remaining axes are retained as a separate dot product."),
                 ))
             return tuple(vector_candidates)
 
@@ -99,5 +102,6 @@ class EqualCoefficientCoalescingRule:
             sum_candidates.append(RuleCandidate(
                 make_sum(tuple(output)),
                 f"Collect the equal coefficient {coefficient_value} from {len(matched)} terms.",
+                footprint=whole_envelope_footprint("Several scalar product terms are combined and their original term boundaries are reorganized."),
             ))
         return tuple(sum_candidates)

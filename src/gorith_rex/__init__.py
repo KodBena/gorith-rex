@@ -92,6 +92,8 @@ from .presentation import render_optimization, render_state
 from .rules import (
     AbelSuffixRule,
     AbelSuffixWitness,
+    BroadFootprint, ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint,
+    LocalizedInsertion, LocalizedRemoval, LocalizedRegion,
     AlgebraicRewriteWitness,
     ConstantCoefficientBlockSplitRule,
     ConstantCoefficientBlockSplitWitness,
@@ -129,7 +131,8 @@ from .rules import (
     VectorSumValueGroup,
     RULE_DEFINITIONS,
     RuleDefinition,
-    RuleId,
+    RuleId, RewriteFootprint, StructuralAddress, UnlocalizableFootprint,
+    VectorAxisAddress, VectorRole, whole_envelope_footprint,
     catalogue_for,
     default_catalogue,
     rule_definitions,
@@ -138,6 +141,8 @@ from .rules import (
 
 __all__ = [
     "AbelSuffixRule",
+    "BroadFootprint", "ExpressionAddress", "LocalizedCorrespondence", "LocalizedFootprint",
+    "LocalizedInsertion", "LocalizedRemoval", "LocalizedRegion",
     "ExecutionBackend",
     "ExecutionPreference",
     "ExecutionReceipt",
@@ -157,7 +162,8 @@ __all__ = [
     "verify_capability_manifest",
     "RULE_DEFINITIONS",
     "RuleDefinition",
-    "RuleId",
+    "RuleId", "RewriteFootprint", "StructuralAddress", "UnlocalizableFootprint",
+    "VectorAxisAddress", "VectorRole", "whole_envelope_footprint",
     "catalogue_for",
     "rule_definitions",
     "AbelSuffixWitness",

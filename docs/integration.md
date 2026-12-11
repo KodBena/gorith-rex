@@ -130,6 +130,48 @@ silently drops selected rules and never reports a Python fallback as native.
 `optimize_native()` compatibility entry point raises on refusal; use
 `execute()` whenever fallback policy or engine provenance matters.
 
+## Consume derivations and structural footprints
+
+Each `RewritePlan` step exposes its checked `RewriteApplication` through
+`step.application`. The application carries a required `footprint` separate
+from its rule-specific mathematical `witness`. Gorith's derivation transport
+must preserve the footprint's tagged variant and structured addresses; it must
+not reconstruct provenance from explanations, witnesses, or a text/DOM diff.
+
+Footprint addresses are relative to the application envelope:
+`before_subexpression` and `after_subexpression`. To resolve an address
+against a complete expression state, prepend `RewriteApplication.path` to
+the address's own `path`. The source side resolves against the before
+expression; the result side resolves against the after expression.
+
+There are two address forms:
+
+- `ExpressionAddress(path)` follows scalar expression-child paths.
+- `VectorAxisAddress(path, role, axis)` first locates a `DotProduct` or
+  `VectorSum`, then selects `VectorRole.LEFT`, `RIGHT`, or `VECTOR` and
+  the stable `AxisId`. Never translate this axis identity into a vector tuple
+  offset.
+
+The footprint is a closed tagged union:
+
+- `LocalizedFootprint.regions` is a deterministic ordered tuple of disjoint
+  regions. A `LocalizedCorrespondence` groups source addresses with result
+  addresses; the two groups can have different cardinalities, so do not zip
+  them or assume one-to-one pairing. `LocalizedInsertion` has only a result
+  address, while `LocalizedRemoval` has only a source address.
+- `BroadFootprint` provides source and result expression addresses for a
+  coarse enclosing region, together with a rationale.
+- `UnlocalizableFootprint` provides a rationale and deliberately supplies
+  no localized address.
+
+For the sequential view, use result-side regions to highlight the resulting
+expression; report source-only removals as part of the transition rather than
+inventing an after-side location. For an isolated transition, use both source
+and result regions. A broad footprint should highlight its declared enclosing
+region. An unlocalizable footprint should use an explicit truthful fallback.
+The mathematical `witness` remains available for on-demand rule detail but
+is not the structural highlighting contract.
+
 ## Mathematical boundary
 
 The adapter should translate validated allocation facts into ordered

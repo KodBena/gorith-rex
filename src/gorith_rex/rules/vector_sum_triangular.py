@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..domain import AxisId, Expression, IntegerLiteral, TriangularNumber, VectorSum
 from ..expression import make_product
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .vector_sum_support import vector_sum_source_components, vector_sum_source_offset
 from .witnesses import VectorSumTriangularWitness
 
@@ -53,4 +55,5 @@ class VectorSumTriangularRecognitionRule:
             f"Recognize a permutation of {scale} × (1 + … + {count}) as "
             f"{scale} × T_{count}.",
             witness,
+            footprint=whole_envelope_footprint("The complete axis permutation is recognized as one scalar triangular-number expression."),
         ),)

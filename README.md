@@ -87,10 +87,14 @@ same syntax exact-integer, rendering, node-count, or cost interpretations.
 `expression_value` is the exact-integer interpretation. Equal integer values
 do not imply structurally interchangeable expressions.
 
-Every rewrite application carries typed evidence in addition to its
-explanation. The evidence retains facts such as affected axes, block
-partitions, divisors, and uniform offsets. This is available to future cost
-models without parsing prose or reconstructing facts from the result.
+Every rewrite application carries typed rule evidence and a separate,
+rule-independent structural footprint. Footprints distinguish localized
+source/result correspondences, insertions, removals, broad effects, and
+explicitly unlocalizable mappings. Their addresses are validated against the
+matched before/after subexpressions; vector components are addressed by stable
+`AxisId`, not tuple position. Native search receipts are replayed through the
+Python rule contracts, so the same provenance is attached without a second
+C++ implementation or a wire-format change.
 
 ## Compositional evaluation
 

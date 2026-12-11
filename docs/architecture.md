@@ -88,19 +88,53 @@ Every `RewriteApplication` carries:
 
 - the before and after whole expressions;
 - the path and the before/after matched subexpressions;
-- a human-readable explanation; and
-- a typed `RuleWitness` containing structured facts specific to the rewrite.
+- a human-readable explanation;
+- a typed `RuleWitness` containing mathematical/rule-specific evidence; and
+- a mandatory immutable `RewriteFootprint` describing rule-independent structural provenance.
 
-The witness is data, not prose. Examples include the exact axes transposed,
-the two GCDs and axis universe, the coefficient baseline, the radix and digit
-positions, and the block partition and uniform offsets. Cost interpreters can
-inspect those facts without parsing explanations or attempting to reconstruct
-discarded information from the result.
+The path plus matched source/result subexpressions form the **rewrite
+envelope**: the exact subtree replaced in the full expression. The footprint
+is a separate projection over that envelope. It may identify smaller regions,
+or explicitly identify the whole envelope when that is the most precise honest
+description. It is not inferred by a generic diff.
+
+The public footprint algebra is a closed union:
+
+- `LocalizedFootprint` contains an immutable ordered tuple of disjoint regions.
+  `LocalizedCorrespondence` relates non-empty source and result address
+  groups; their cardinalities may differ when a rewrite coalesces or distributes
+  structure. `LocalizedInsertion` and `LocalizedRemoval` are separate
+  variants, not missing/null endpoints.
+- `BroadFootprint` identifies an enclosing source and result expression
+  address and requires a rationale for its coarse scope.
+- `UnlocalizableFootprint` explicitly records that the rule cannot establish
+  a stable localized correspondence and requires a rationale.
+
+`ExpressionAddress` uses child paths relative to the envelope for scalar
+expression nodes. Vector components use `VectorAxisAddress`, which identifies
+the owning expression path, vector role, and stable `AxisId`; component tuple
+positions are not provenance identifiers. Addresses are validated against the
+exact before/after matched subexpressions when a `RewriteApplication` is
+constructed. Stale paths, absent axes, wrong vector roles, and overlapping
+localized regions are rejected.
+
+The footprint is not a replacement for `RuleWitness`: the witness remains
+available to mathematical interpreters and cost models, while the footprint
+can be consumed without importing rule-specific witness schemas or parsing
+explanations. Each rule supplies its disposition at candidate construction.
+There is no implicit default meaning “nothing changed” or “unknown.”
+
+The native kernel remains a search accelerator and does not implement a
+second provenance algebra. Its accepted rule/path steps are replayed through
+the authoritative Python rule contracts; that replay constructs and validates
+the same `RewriteApplication` and its footprint. The C ABI and wire format
+therefore remain unchanged.
 
 The application boundary checks path validity, copy-on-write replacement,
-witness/rule identity, and exact whole-expression value preservation before
-search receives an application. A candidate that violates its preconditions
-must not be emitted; a value-changing candidate is rejected at this boundary.
+witness/rule identity, footprint addresses/disjointness, and exact
+whole-expression value preservation before search receives an application. A
+candidate that violates its preconditions must not be emitted; a
+value-changing candidate or stale footprint is rejected at this boundary.
 
 Rules are local. Composition is achieved by applying one checked result as the
 next rule's input. In particular, local factor transposition, GCD extraction,
