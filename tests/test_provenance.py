@@ -150,12 +150,80 @@ def test_every_builtin_rule_supplies_an_explicit_footprint() -> None:
     seen: set[str] = set()
     for rule in rules:
         for fixture in fixtures:
-            for candidate in rule.candidates(fixture):
-                assert isinstance(candidate.footprint, (LocalizedFootprint, BroadFootprint, UnlocalizableFootprint))
-                seen.add(rule.rule_id)
+            for application in applications_for(fixture, RewriteCatalogue((rule,))):
+                assert isinstance(application.footprint, (LocalizedFootprint, BroadFootprint, UnlocalizableFootprint))
+                seen.add(application.rule_id)
     assert seen == {rule.rule_id for rule in rules}
 
 
 def test_candidate_construction_requires_explicit_footprint() -> None:
     with pytest.raises(TypeError, match="footprint"):
         RuleCandidate(IntegerLiteral(1), "missing footprint")  # type: ignore[call-arg]
+
+
+def test_result_addresses_are_validated_against_the_after_envelope() -> None:
+    @dataclass(frozen=True)
+    class StaleResultRule:
+        @property
+        def rule_id(self) -> str:
+            return "stale_result_test_rule"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, Product):
+                return ()
+            return (RuleCandidate(
+                Product(expression.right, expression.left), "Stale result path.",
+                footprint=LocalizedFootprint((
+                    LocalizedCorrespondence((ExpressionAddress((0,)),), (ExpressionAddress((9,)),)),
+                )),
+            ),)
+
+    with pytest.raises(ValueError, match="does not exist"):
+        tuple(applications_for(Product(IntegerLiteral(2), IntegerLiteral(3)), RewriteCatalogue((StaleResultRule(),))))
+
+
+def test_wrong_vector_role_is_rejected_at_application_boundary() -> None:
+    @dataclass(frozen=True)
+    class WrongRoleRule:
+        @property
+        def rule_id(self) -> str:
+            return "wrong_vector_role_test_rule"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, DotProduct):
+                return ()
+            return (RuleCandidate(
+                DotProduct(expression.right, expression.left), "Invalid vector role.",
+                footprint=LocalizedFootprint((
+                    LocalizedCorrespondence(
+                        (VectorAxisAddress((), VectorRole.VECTOR, AxisId(0)),),
+                        (VectorAxisAddress((), VectorRole.LEFT, AxisId(0)),),
+                    ),
+                )),
+            ),)
+
+    source = DotProduct(Vector.from_values((2, 3)), Vector.from_values((3, 2)))
+    with pytest.raises(ValueError, match="does not resolve to a VectorSum"):
+        tuple(applications_for(source, RewriteCatalogue((WrongRoleRule(),))))
+
+
+def test_overlapping_localized_regions_are_rejected() -> None:
+    @dataclass(frozen=True)
+    class OverlappingRule:
+        @property
+        def rule_id(self) -> str:
+            return "overlapping_footprint_test_rule"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, Product):
+                return ()
+            return (RuleCandidate(
+                Product(expression.right, expression.left), "Overlapping regions.",
+                footprint=LocalizedFootprint((
+                    LocalizedCorrespondence((ExpressionAddress(()),), (ExpressionAddress(()),)),
+                    LocalizedCorrespondence((ExpressionAddress((0,)),), (ExpressionAddress((1,)),)),
+                )),
+            ),)
+
+    with pytest.raises(ValueError, match="regions overlap"):
+        tuple(applications_for(Product(IntegerLiteral(2), IntegerLiteral(3)), RewriteCatalogue((OverlappingRule(),))))
