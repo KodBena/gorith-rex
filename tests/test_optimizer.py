@@ -19,6 +19,7 @@ from gorith_rex.expression import expression_from_linear_form, render
 from gorith_rex.optimizer import OptimizationResult, SearchLimits, SearchStopReason, _LeafFloor, optimize
 from gorith_rex.rules import RewriteCatalogue, default_catalogue
 from gorith_rex.rules.api import RewriteApplication, RuleCandidate, applications_for
+from gorith_rex.rules.provenance import ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint
 
 
 def test_optimizer_finds_a_cheaper_compositional_vector_plan(cost_profile: CostProfile) -> None:
@@ -242,16 +243,8 @@ def test_optimizer_prices_witness_distinct_applications_before_state_merge() -> 
                 return ()
             replacement = Product(expression.right, expression.left)
             return (
-                RuleCandidate(
-                    replacement,
-                    "first derivation",
-                    AlternativeWitness(self.rule_id, 1),
-                ),
-                RuleCandidate(
-                    replacement,
-                    "second derivation",
-                    AlternativeWitness(self.rule_id, 2),
-                ),
+                RuleCandidate(replacement, "first derivation", AlternativeWitness(self.rule_id, 1), footprint=LocalizedFootprint((LocalizedCorrespondence((ExpressionAddress((0,)),), (ExpressionAddress((1,)),)), LocalizedCorrespondence((ExpressionAddress((1,)),), (ExpressionAddress((0,)),))))),
+                RuleCandidate(replacement, "second derivation", AlternativeWitness(self.rule_id, 2), footprint=LocalizedFootprint((LocalizedCorrespondence((ExpressionAddress((0,)),), (ExpressionAddress((1,)),)), LocalizedCorrespondence((ExpressionAddress((1,)),), (ExpressionAddress((0,)),))))),
             )
 
     @dataclass(frozen=True)

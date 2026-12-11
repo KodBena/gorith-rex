@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from typing import Protocol
 
 from ..domain import EXPRESSION_TYPES, Expression
+from .provenance import BroadFootprint, LocalizedFootprint, RewriteFootprint, UnlocalizableFootprint, validate_footprint
 from .witnesses import AlgebraicRewriteWitness, RuleWitness
 
 
@@ -31,12 +32,15 @@ class RuleCandidate:
     replacement: Expression
     explanation: str
     witness: RuleWitness | None = None
+    footprint: RewriteFootprint = field(kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.replacement, EXPRESSION_TYPES):
             raise TypeError("rewrite candidate replacement must be an Expression")
         if not isinstance(self.explanation, str) or not self.explanation.strip():
             raise ValueError("rewrite candidates require an explanation")
+        if not isinstance(self.footprint, (LocalizedFootprint, BroadFootprint, UnlocalizableFootprint)):
+            raise TypeError("rewrite candidate requires an explicit structural footprint disposition")
         if self.witness is not None and (
             not isinstance(getattr(self.witness, "rule_id", None), str)
             or not self.witness.rule_id.strip()
@@ -56,6 +60,7 @@ class RewriteApplication:
     after_subexpression: Expression
     explanation: str
     witness: RuleWitness
+    footprint: RewriteFootprint
 
     def __post_init__(self) -> None:
         from ..domain import expression_value
@@ -73,6 +78,7 @@ class RewriteApplication:
             raise ValueError("rewrite application source does not match its expression path")
         if replace_at_path(self.before_expression, self.path, self.after_subexpression) != self.after_expression:
             raise ValueError("rewrite application result does not match its replacement")
+        validate_footprint(self.footprint, self.before_subexpression, self.after_subexpression)
         if expression_value(self.before_expression) != expression_value(self.after_expression):
             raise ValueError(f"rule {self.rule_id!r} produced a value-changing rewrite")
         if not isinstance(self.explanation, str) or not self.explanation.strip():
@@ -142,6 +148,7 @@ def applications_for(
                     before_subexpression=subexpression,
                     after_subexpression=candidate.replacement,
                     explanation=candidate.explanation,
+                    footprint=candidate.footprint,
                     witness=(
                         candidate.witness
                         if candidate.witness is not None

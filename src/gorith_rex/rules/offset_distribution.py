@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..domain import DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, VectorSum
 from ..expression import make_sum
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .witnesses import UniformVectorOffsetDistributionWitness, VectorSide
 
 
@@ -34,6 +36,7 @@ class UniformVectorOffsetDistributionRule:
                 UniformVectorOffsetDistributionWitness(
                     VectorSide.LEFT, expression.left.offset, axes,
                 ),
+                footprint=whole_envelope_footprint("The affine offset contributes to both a base dot product and a scaled vector sum; the full matched dot product is the honest coarse region."),
             ))
 
         if isinstance(expression.right, ShiftedVector) and expression.right.offset != 0:
@@ -47,6 +50,7 @@ class UniformVectorOffsetDistributionRule:
                 UniformVectorOffsetDistributionWitness(
                     VectorSide.RIGHT, expression.right.offset, axes,
                 ),
+                footprint=whole_envelope_footprint("The affine offset contributes to both a base dot product and a scaled vector sum; the full matched dot product is the honest coarse region."),
             ))
 
         return tuple(candidates)

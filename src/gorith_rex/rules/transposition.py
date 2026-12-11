@@ -5,6 +5,9 @@ from dataclasses import dataclass
 
 from ..domain import DotProduct, Expression, Product
 from .api import RuleCandidate
+from .provenance import (
+    ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint, VectorAxisAddress, VectorRole,
+)
 from .witnesses import FactorTranspositionWitness
 
 
@@ -23,6 +26,10 @@ class LocalFactorTranspositionRule:
             return (RuleCandidate(
                 Product(expression.right, expression.left),
                 "Use commutativity to transpose the two factors.",
+                footprint=LocalizedFootprint((
+                    LocalizedCorrespondence((ExpressionAddress((0,)),), (ExpressionAddress((1,)),)),
+                    LocalizedCorrespondence((ExpressionAddress((1,)),), (ExpressionAddress((0,)),)),
+                )),
             ),)
         if not isinstance(expression, DotProduct):
             return ()
@@ -38,5 +45,9 @@ class LocalFactorTranspositionRule:
                 replacement,
                 f"Transpose the paired factors on axis {axis.value}.",
                 FactorTranspositionWitness((axis,)),
+                footprint=LocalizedFootprint((LocalizedCorrespondence(
+                    (VectorAxisAddress((), VectorRole.LEFT, axis), VectorAxisAddress((), VectorRole.RIGHT, axis)),
+                    (VectorAxisAddress((), VectorRole.RIGHT, axis), VectorAxisAddress((), VectorRole.LEFT, axis)),
+                ),)),
             ))
         return tuple(candidates)

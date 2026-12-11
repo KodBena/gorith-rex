@@ -8,6 +8,10 @@ from math import gcd
 from ..domain import DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, Vector, VectorComponent
 from ..expression import make_product
 from .api import RuleCandidate
+from .provenance import (
+    ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint, LocalizedInsertion,
+    VectorAxisAddress, VectorRole, whole_envelope_footprint,
+)
 from .witnesses import VectorGcdExtractionWitness
 
 
@@ -45,6 +49,12 @@ class GcdExtractionRule:
                 make_product(IntegerLiteral(factor), DotProduct(reduced_left, reduced_right)),
                 f"Extract {left_gcd} from the left vector and {right_gcd} from the right vector.",
                 VectorGcdExtractionWitness(left_gcd, right_gcd, axes),
+                footprint=LocalizedFootprint(
+                    tuple(LocalizedCorrespondence(
+                        (VectorAxisAddress((), VectorRole.LEFT, axis), VectorAxisAddress((), VectorRole.RIGHT, axis)),
+                        (VectorAxisAddress((1,), VectorRole.LEFT, axis), VectorAxisAddress((1,), VectorRole.RIGHT, axis)),
+                    ) for axis in axes) + (LocalizedInsertion(ExpressionAddress((0,))),),
+                ),
             ),)
 
         if not isinstance(expression, Sum):
@@ -66,6 +76,7 @@ class GcdExtractionRule:
             make_product(IntegerLiteral(factor), inner),
             f"Extract common factor {weight_gcd} from the weights and "
             f"{coefficient_gcd} from the coefficients (combined factor {factor}).",
+            footprint=whole_envelope_footprint("The scalar-product terms are jointly rescaled and regrouped; the honest affected region is the entire matched sum."),
         ),)
 
 

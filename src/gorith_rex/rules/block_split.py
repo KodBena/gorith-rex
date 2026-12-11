@@ -5,6 +5,9 @@ from dataclasses import dataclass
 
 from ..domain import AxisId, DotProduct, Expression, ShiftedVector, Sum, Vector, VectorComponent
 from .api import RuleCandidate
+from .provenance import (
+    LocalizedCorrespondence, LocalizedFootprint, VectorAxisAddress, VectorRole,
+)
 from .witnesses import ConstantCoefficientBlockSplitWitness
 
 
@@ -79,4 +82,12 @@ class ConstantCoefficientBlockSplitRule:
             Sum(tuple(replacements)),
             f"Split the paired vectors into {len(blocks)} contiguous constant-coefficient blocks; preserve uniform weight offsets.",
             witness,
+            footprint=LocalizedFootprint(tuple(
+                LocalizedCorrespondence(
+                    (VectorAxisAddress((), VectorRole.LEFT, axis), VectorAxisAddress((), VectorRole.RIGHT, axis)),
+                    (VectorAxisAddress((block_index,), VectorRole.LEFT, axis), VectorAxisAddress((block_index,), VectorRole.RIGHT, axis)),
+                )
+                for block_index, block in enumerate(block_axes)
+                for axis in block
+            )),
         ),)

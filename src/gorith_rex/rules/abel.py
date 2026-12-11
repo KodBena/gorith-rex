@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..domain import DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum
 from ..expression import make_product, make_sum
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .witnesses import AbelSuffixWitness
 
 
@@ -42,6 +44,7 @@ class AbelSuffixRule:
                 make_sum(suffix_terms),
                 "Replace the weights by successive differences and the coefficients by suffix sums.",
                 AbelSuffixWitness(tuple(axis for axis, _, _ in vector_pairs), deltas),
+                footprint=whole_envelope_footprint("Summation by parts reorganizes every weight and coefficient into successive differences and suffix aggregates."),
             ),)
 
         if not isinstance(expression, Sum) or len(expression.terms) < 2:
@@ -74,4 +77,5 @@ class AbelSuffixRule:
         return (RuleCandidate(
             make_sum(suffix_terms),
             "Replace the weights by successive differences and the coefficients by suffix sums.",
+            footprint=whole_envelope_footprint("The scalar product terms are globally reorganized into successive differences and suffix aggregates."),
         ),)

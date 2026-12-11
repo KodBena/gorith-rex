@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..domain import DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, Vector, VectorComponent, VectorSum
 from ..expression import make_product, make_sum
 from .api import RuleCandidate
+from .provenance import whole_envelope_footprint
+
 from .witnesses import MinimumBaselineWitness
 
 
@@ -49,12 +51,14 @@ class MinimumBaselinePeelingRule:
                     common,
                     f"Extract the common coefficient {baseline}; no residual coefficients remain.",
                     witness,
+                    footprint=whole_envelope_footprint("The coefficient baseline is factored across the full paired-vector problem."),
                 ),)
             residual = DotProduct(expression.left, residual_vector)
             return (RuleCandidate(
                 make_sum((common, residual)),
                 f"Peel the minimum coefficient {baseline}; retain the non-negative residual vector.",
                 witness,
+                footprint=whole_envelope_footprint("The baseline term and residual dot product jointly partition the full paired-vector problem."),
             ),)
 
         if not isinstance(expression, Sum):
@@ -83,4 +87,5 @@ class MinimumBaselinePeelingRule:
         return (RuleCandidate(
             make_sum((common,) + residuals),
             f"Peel the minimum coefficient {baseline}; evaluate it against the sum of all weights.",
+            footprint=whole_envelope_footprint("The scalar terms are globally decomposed into a baseline aggregate and residual terms."),
         ),)

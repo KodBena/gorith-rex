@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+
+from gorith_rex.domain import AxisId, DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, Vector, VectorSum, expression_value
+from gorith_rex.rules import ConstantCoefficientBlockSplitRule, GcdExtractionRule, LocalFactorTranspositionRule, RewriteCatalogue, default_catalogue, vector_sum_catalogue
+from gorith_rex.rules.api import RuleCandidate, applications_for
+from gorith_rex.rules.provenance import (
+    BroadFootprint, ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint,
+    LocalizedInsertion, LocalizedRemoval, UnlocalizableFootprint, VectorAxisAddress, VectorRole,
+)
+
+
+def test_single_localized_region_uses_stable_axis_identity() -> None:
+    source = DotProduct(Vector.from_values((3, 11)), Vector.from_values((8, 3)))
+    app = next(applications_for(source, RewriteCatalogue((LocalFactorTranspositionRule(),))))
+    assert isinstance(app.footprint, LocalizedFootprint)
+    assert app.footprint.regions == (LocalizedCorrespondence(
+        (VectorAxisAddress((), VectorRole.LEFT, AxisId(0)), VectorAxisAddress((), VectorRole.RIGHT, AxisId(0))),
+        (VectorAxisAddress((), VectorRole.RIGHT, AxisId(0)), VectorAxisAddress((), VectorRole.LEFT, AxisId(0))),
+    ),)
+
+
+def test_multiple_disjoint_regions_from_block_split() -> None:
+    source = DotProduct(Vector.from_values((1, 2, 3, 6, 7, 8)), Vector.from_values((4, 4, 4, 7, 7, 7)))
+    app = next(applications_for(source, RewriteCatalogue((ConstantCoefficientBlockSplitRule(),))))
+    assert isinstance(app.footprint, LocalizedFootprint)
+    assert len(app.footprint.regions) == 6
+    first, last = app.footprint.regions[0], app.footprint.regions[-1]
+    assert isinstance(first, LocalizedCorrespondence) and isinstance(last, LocalizedCorrespondence)
+    assert first.sources[0] == VectorAxisAddress((), VectorRole.LEFT, AxisId(0))
+    assert first.results[0] == VectorAxisAddress((0,), VectorRole.LEFT, AxisId(0))
+    assert last.sources[0] == VectorAxisAddress((), VectorRole.LEFT, AxisId(5))
+    assert last.results[0] == VectorAxisAddress((1,), VectorRole.LEFT, AxisId(5))
+
+
+def test_insertions_and_removals_have_separate_variants() -> None:
+    @dataclass(frozen=True)
+    class ProductToZeroSum:
+        @property
+        def rule_id(self) -> str:
+            return "product_to_zero_sum"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, Product):
+                return ()
+            replacement = Sum((IntegerLiteral(expression_value(expression)), IntegerLiteral(0)))
+            return (RuleCandidate(
+                replacement, "Replace the product with an equal-valued sum plus zero.",
+                footprint=LocalizedFootprint((
+                    LocalizedRemoval(ExpressionAddress((0,))),
+                    LocalizedRemoval(ExpressionAddress((1,))),
+                    LocalizedInsertion(ExpressionAddress((0,))),
+                    LocalizedInsertion(ExpressionAddress((1,))),
+                )),
+            ),)
+
+    app = next(applications_for(Product(IntegerLiteral(2), IntegerLiteral(3)), RewriteCatalogue((ProductToZeroSum(),))))
+    assert isinstance(app.footprint, LocalizedFootprint)
+    assert sum(isinstance(region, LocalizedInsertion) for region in app.footprint.regions) == 2
+    assert sum(isinstance(region, LocalizedRemoval) for region in app.footprint.regions) == 2
+
+
+def test_broad_and_unlocalizable_dispositions_are_explicit() -> None:
+    source = Sum((Product(IntegerLiteral(2), IntegerLiteral(4)), Product(IntegerLiteral(6), IntegerLiteral(8))))
+    app = next(applications_for(source, RewriteCatalogue((GcdExtractionRule(),))))
+    assert isinstance(app.footprint, BroadFootprint)
+    assert app.footprint.source == ExpressionAddress(()) and app.footprint.result == ExpressionAddress(())
+    assert app.footprint.rationale
+
+    @dataclass(frozen=True)
+    class UnknownRule:
+        @property
+        def rule_id(self) -> str:
+            return "unlocalizable_test_rule"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, Product):
+                return ()
+            return (RuleCandidate(
+                Product(expression.right, expression.left), "No internal mapping is asserted.",
+                footprint=UnlocalizableFootprint("The rule has no stable localized source/result correspondence."),
+            ),)
+
+    unknown = next(applications_for(Product(IntegerLiteral(2), IntegerLiteral(3)), RewriteCatalogue((UnknownRule(),))))
+    assert isinstance(unknown.footprint, UnlocalizableFootprint)
+
+
+def test_stale_expression_address_is_rejected_at_application_boundary() -> None:
+    @dataclass(frozen=True)
+    class StaleRule:
+        @property
+        def rule_id(self) -> str:
+            return "stale_address_test_rule"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, Product):
+                return ()
+            return (RuleCandidate(
+                Product(expression.right, expression.left), "Stale source path.",
+                footprint=LocalizedFootprint((LocalizedCorrespondence((ExpressionAddress((9,)),), (ExpressionAddress((0,)),)),)),
+            ),)
+
+    with pytest.raises(ValueError, match="does not exist"):
+        tuple(applications_for(Product(IntegerLiteral(2), IntegerLiteral(3)), RewriteCatalogue((StaleRule(),))))
+
+
+def test_absent_vector_axis_is_rejected_at_application_boundary() -> None:
+    @dataclass(frozen=True)
+    class StaleAxisRule:
+        @property
+        def rule_id(self) -> str:
+            return "stale_axis_test_rule"
+
+        def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
+            if not isinstance(expression, DotProduct):
+                return ()
+            axis = AxisId(0)
+            replacement = DotProduct(
+                expression.left.with_value(axis, expression.right.value_at(axis)),
+                expression.right.with_value(axis, expression.left.value_at(axis)),
+            )
+            return (RuleCandidate(
+                replacement, "Stale source axis.",
+                footprint=LocalizedFootprint((LocalizedCorrespondence(
+                    (VectorAxisAddress((), VectorRole.LEFT, AxisId(99)),),
+                    (VectorAxisAddress((), VectorRole.LEFT, axis),),
+                ),)),
+            ),)
+
+    source = DotProduct(Vector.from_values((2, 3)), Vector.from_values((3, 2)))
+    with pytest.raises(ValueError, match="absent AxisId"):
+        tuple(applications_for(source, RewriteCatalogue((StaleAxisRule(),))))
+
+
+def test_every_builtin_rule_supplies_an_explicit_footprint() -> None:
+    fixtures: tuple[Expression, ...] = (
+        DotProduct(Vector.from_values((2, 4, 6)), Vector.from_values((3, 6, 9))),
+        DotProduct(Vector.from_values((1, 2, 3, 6, 7, 8)), Vector.from_values((4, 4, 4, 7, 7, 7))),
+        DotProduct(Vector.from_values((5, 7, 11)), Vector.from_values((1, 1, 1))),
+        DotProduct(ShiftedVector(Vector.from_values((1, 2, 3)), 5), Vector.from_values((2, 3, 4))),
+        VectorSum(Vector.from_values((1, 2, 3))),
+        VectorSum(Vector.from_values((1, 3, 5))),
+        VectorSum(Vector.from_values((1, 2, 1, 2))),
+        VectorSum(Vector.from_values((1, 1, 2))),
+    )
+    rules = default_catalogue().rules + vector_sum_catalogue().rules
+    seen: set[str] = set()
+    for rule in rules:
+        for fixture in fixtures:
+            for candidate in rule.candidates(fixture):
+                assert isinstance(candidate.footprint, (LocalizedFootprint, BroadFootprint, UnlocalizableFootprint))
+                seen.add(rule.rule_id)
+    assert seen == {rule.rule_id for rule in rules}
+
+
+def test_candidate_construction_requires_explicit_footprint() -> None:
+    with pytest.raises(TypeError, match="footprint"):
+        RuleCandidate(IntegerLiteral(1), "missing footprint")  # type: ignore[call-arg]

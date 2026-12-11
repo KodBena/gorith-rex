@@ -5,6 +5,10 @@ from dataclasses import dataclass
 
 from ..domain import DotProduct, Expression, IntegerLiteral, Sum
 from .api import RuleCandidate
+from .provenance import (
+    ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint, LocalizedInsertion,
+    VectorAxisAddress, VectorRole,
+)
 from .witnesses import UnitCoefficientExtractionWitness, VectorSide
 
 
@@ -31,5 +35,12 @@ class UnitCoefficientExtractionRule:
                 Sum((IntegerLiteral(left_value), residual)),
                 f"Extract one unit at axis {axis.value}, retaining {left_value} as an addend.",
                 UnitCoefficientExtractionWitness(axis, left_value, VectorSide.RIGHT),
+                footprint=LocalizedFootprint((
+                    LocalizedCorrespondence(
+                        (VectorAxisAddress((), VectorRole.LEFT, axis), VectorAxisAddress((), VectorRole.RIGHT, axis)),
+                        (VectorAxisAddress((1,), VectorRole.LEFT, axis), VectorAxisAddress((1,), VectorRole.RIGHT, axis)),
+                    ),
+                    LocalizedInsertion(ExpressionAddress((0,))),
+                )),
             ))
         return tuple(candidates)

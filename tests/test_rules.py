@@ -23,6 +23,7 @@ from gorith_rex.rules import (
     RewriteCatalogue,
 )
 from gorith_rex.rules.api import RuleCandidate, applications_for
+from gorith_rex.rules.provenance import ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint, UnlocalizableFootprint
 from gorith_rex.rules.witnesses import (
     FactorTranspositionWitness,
     UniformVectorOffsetDistributionWitness,
@@ -162,7 +163,7 @@ def test_rewrite_boundary_rejects_a_value_changing_rule() -> None:
 
         def candidates(self, expression: Expression) -> tuple[RuleCandidate, ...]:
             if isinstance(expression, IntegerLiteral):
-                return (RuleCandidate(IntegerLiteral(expression.value + 1), "broken"),)
+                return (RuleCandidate(IntegerLiteral(expression.value + 1), "broken", footprint=UnlocalizableFootprint("Synthetic broken rule has no valid correspondence.")),)
             return ()
 
     with pytest.raises(ValueError, match="value-changing rewrite"):
@@ -410,8 +411,8 @@ def test_applications_preserve_distinct_witnesses_for_the_same_result() -> None:
             if isinstance(expression, Product):
                 result = Product(expression.right, expression.left)
                 return (
-                    RuleCandidate(result, "first derivation", AlternativeWitness(self.rule_id, 1)),
-                    RuleCandidate(result, "second derivation", AlternativeWitness(self.rule_id, 2)),
+                    RuleCandidate(result, "first derivation", AlternativeWitness(self.rule_id, 1), footprint=LocalizedFootprint((LocalizedCorrespondence((ExpressionAddress((0,)),), (ExpressionAddress((1,)),)), LocalizedCorrespondence((ExpressionAddress((1,)),), (ExpressionAddress((0,)),))))),
+                    RuleCandidate(result, "second derivation", AlternativeWitness(self.rule_id, 2), footprint=LocalizedFootprint((LocalizedCorrespondence((ExpressionAddress((0,)),), (ExpressionAddress((1,)),)), LocalizedCorrespondence((ExpressionAddress((1,)),), (ExpressionAddress((0,)),))))),
                 )
             return ()
 

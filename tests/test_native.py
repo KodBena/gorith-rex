@@ -44,6 +44,7 @@ from gorith_rex.native import (
 from gorith_rex.optimizer import SearchLimits, SearchStopReason, optimize_linear_form
 from gorith_rex.rules import default_catalogue
 from gorith_rex.rules.api import RewriteCatalogue, RuleId, applications_for
+from gorith_rex.rules.provenance import BroadFootprint, LocalizedFootprint, UnlocalizableFootprint
 from gorith_rex.rules.catalogue import catalogue_for
 from gorith_rex.configuration import make_cost_profile
 
@@ -76,6 +77,7 @@ def _expression(pairs: tuple[tuple[int, int], ...]):  # type: ignore[no-untyped-
 def _assert_same_search(native, python) -> None:  # type: ignore[no-untyped-def]
     assert native is not None, "the native kernel declined a request it should serve"
     assert native.plan == python.plan
+    assert all(isinstance(step.application.footprint, (LocalizedFootprint, BroadFootprint, UnlocalizableFootprint)) for step in native.plan.steps)
     assert native.baseline_cost == python.baseline_cost
     assert native.stop_reason is python.stop_reason
     assert native.expanded_states == python.expanded_states
