@@ -1,12 +1,14 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: Stages 0 and 1 complete; subsequent roadmap stages not started  
-Implementation branch: `feat/20-terminal-arithmetic-cost-composition`  
-Base: `ce054f89c1e7b27d8af9e4d2308226470b69155a` (gorith-rex main after PR #19 merge)  
-Umbrella: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
-Gorith measurement: [gorith PR #15](https://github.com/KodBena/gorith/pull/15)  
-Gorith SPA acquisition: [gorith#16](https://github.com/KodBena/gorith/issues/16)  
-Foundation: [gorith-rex PR #19](https://github.com/KodBena/gorith-rex/pull/19)
+Status: Stages 0 and 1 complete and merged; Stage 2 is next (not started); Stages 3–6 not started  
+Programme tracker: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
+Next implementation stage: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22)  
+Completed implementation: [gorith-rex PR #21](https://github.com/KodBena/gorith-rex/pull/21), merged to `main` at `263ce38572a24e8c7ea0022bbc62d36171748a95`  
+Historical implementation branch: `feat/20-terminal-arithmetic-cost-composition` (completed and merged; not an active branch)  
+PR #21 base: `ce054f89c1e7b27d8af9e4d2308226470b69155a` (gorith-rex `main` after PR #19)  
+Gorith measurement foundation: [gorith PR #15](https://github.com/KodBena/gorith/pull/15), merged at `44d58af85ad2418101cf98ebeff4ab26f00347f8`  
+Gorith SPA acquisition: [gorith#16](https://github.com/KodBena/gorith/issues/16) (open; SPA workflow remains outstanding)  
+Earlier Rex foundation: [gorith-rex PR #19](https://github.com/KodBena/gorith-rex/pull/19)
 
 ## Purpose
 
@@ -134,7 +136,7 @@ Composite task measurements remain composite. In particular, dot-product latency
 
 ### Stage 0 — typed strategy-rule boundary
 
-**Completed in the current implementation branch.** The canonical contract is `docs/architecture.md` §"User-authored arithmetic strategy
+**Completed and merged to main by PR #21** (merge commit `263ce38572a24e8c7ea0022bbc62d36171748a95`). The canonical contract is `docs/architecture.md` §"User-authored arithmetic strategy
 contract"; implementation is `src/gorith_rex/strategy_catalogue.py`.
 The public contract includes versioned rule identity, typed bindings and
 guards, closed exact procedure templates, replay witnesses that retain and
@@ -145,7 +147,7 @@ this stage.
 
 ### Stage 1 — integrate typed strategy candidates into terminal evaluation
 
-**Completed in this branch.** The implementation is owned by
+**Completed and merged to main by PR #21** (merge commit `263ce38572a24e8c7ea0022bbc62d36171748a95`). The implementation is owned by
 `src/gorith_rex/terminal_evaluation.py`, composed with the existing
 `src/gorith_rex/strategy_costs.py`, and integrated through the optimizer's
 existing terminal-price boundary.
@@ -222,15 +224,18 @@ Acceptance criteria:
 
 ### Stage 2 — implement and broaden the declarative rule catalogue and reduction trees
 
-Implement the bounded parser/elaborator for the closed typed DSL and seed it with independently verified rules from the supplied arithmetic-trick corpus. Then extend the candidate catalogue only where the corresponding strategy has an explicit witness and a cost component:
+**Active work package: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22).** This stage is intentionally broad; keep one implementation branch and make progress in independently reviewable, type-checking/tested slices. Read the [Stage 0–1 handoff on issue #20](https://github.com/KodBena/gorith-rex/issues/20#issuecomment-7662099912) before implementation.
 
-- Scalar-operation rules: guarded shifts, exact halves/doubles, width-safe concatenation, complements, sparse-cache lookups, compensation, near-base arithmetic, signed-digit methods, and other validated arithmeticist techniques.
-- Sum trees: additional binary associations, disjoint multiple-pair grouping, compensation, and place-value-friendly groups.
-- Product trees: source-identified factor associations and supported derived-product procedures at every internal node. Each internal node is priced from its actual intermediate operands and may expand through the user-enabled strategy catalogue.
-- Dot products: per-axis products and bounded alternatives for accumulation order, preserving AxisId-to-factor pairing.
-- Any additional n-ary operation: specify its source-identity, domain, and exact replay contract before adding it.
+Proceed in this order:
 
-Do not enumerate all permutations by default. Choose a deterministic bounded candidate family with declared probe/candidate budgets. Report incomplete generation whenever a bound prevents exhaustive coverage of the declared family. A best-known candidate from a truncated search must never be labelled globally cheapest.
+1. **Corpus-to-semantics coverage audit.** For every proposed arithmetic technique, identify source shape/arity, operand domain, total guard, executable primitive or stateful transition, exact replay witness, cost evidence, and resource bound. Mark proposals supported, unsupported, or ambiguous. In particular, shifts, width-safe concatenation, digit-position/carry predicates, and multi-step digit procedures are not represented merely because the current AST expresses ordinary arithmetic.
+2. **Types and executable semantics.** Extend the closed algebra only for a selected, independently verified subset: source-pattern shapes, primitive domains, guards/features, procedure steps or digit-transducer states, and witness/replay contracts. Width/range restrictions must be enforceable preconditions. Carry/borrow procedures require typed state transitions and replayable traces, not heuristic transition counts. Add exhaustive small-domain and boundary tests for each new primitive before adding syntax.
+3. **Bounded parser/elaborator.** Only after the closed typed algebra can express the selected subset, translate a bounded syntax into those types. Reject unsupported constructs, invalid domains, malformed inputs, and over-budget inputs at the boundary. Do not evaluate host-language expressions or build an unrestricted expression parser.
+4. **Bounded reduction-tree expansion.** Extend source-identified sum trees (disjoint multiple-pair grouping, compensation, and place-value groups), then source-identified product trees, then dot-product accumulation alternatives. Price each internal node from its actual intermediate operands. Preserve each source addend/factor identity; for dot products, preserve AxisId-to-factor pairing. Additional n-ary operations need their own source-identity, domain, and replay contract first.
+
+Do not enumerate all permutations by default. Candidate/probe budgets and ordering are semantic inputs: model identity, candidate admission, completeness, and truncation must agree. Deterministic truncation must remain visible downstream; no result from an incomplete search may be represented as globally cheapest.
+
+The complete Stage 2 scope and acceptance criteria are recorded in [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22). Do not begin Stage 3 while Stage 2 is incomplete.
 
 ### Stage 3 — define observation-to-profile projection
 
