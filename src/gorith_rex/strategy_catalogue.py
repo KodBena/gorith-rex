@@ -343,11 +343,11 @@ class ArithmeticStrategyRepertoire:
             raise TypeError("arithmetic strategy repertoire contains an invalid rule reference")
         if len(self.available_rules) > 256:
             raise ValueError("arithmetic strategy repertoire exceeds its 256-rule bound")
+        if len(set(self.available_rules)) != len(self.available_rules):
+            raise ValueError("arithmetic strategy repertoire contains duplicate rule references")
         identities = tuple(reference.rule_id for reference in self.available_rules)
         if len(set(identities)) != len(identities):
             raise ValueError("arithmetic strategy repertoire contains multiple versions of one rule")
-        if len(set(self.available_rules)) != len(self.available_rules):
-            raise ValueError("arithmetic strategy repertoire contains duplicate rule references")
 
 
 @dataclass(frozen=True, slots=True)
