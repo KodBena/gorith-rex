@@ -637,11 +637,13 @@ def generate_sum_strategies(
             PairRegroupingWitness(original_order, _blueprint_order(grouped_root), pair_ids),
         ))
 
+    recognition = recognize_triangular_sequence(addends, profile)
     candidates: list[SumStrategyCandidate] = []
     candidate_budget_exhausted = False
+    regular_candidate_limit = limits.max_candidates - int(recognition is not None)
     for blueprint, selection, reorganization in blueprints:
         for root in _expand_sum_blueprint(blueprint, profile):
-            if len(candidates) >= limits.max_candidates:
+            if len(candidates) >= regular_candidate_limit:
                 candidate_budget_exhausted = True
                 break
             strategy_id = _sum_strategy_identity(root, reorganization)
@@ -655,42 +657,38 @@ def generate_sum_strategies(
         if candidate_budget_exhausted:
             break
 
-    recognition = recognize_triangular_sequence(addends, profile)
-    if recognition is not None:
-        if len(candidates) >= limits.max_candidates:
-            candidate_budget_exhausted = True
-        else:
-            sequence_length = len(addends)
-            strategy_id = (
-                f"triangular-formula:{sequence_length}:"
-                f"{tuple(identity.value for identity in identities)!r}"
-            )
-            execution = TriangularFormulaExecution(
-                sequence_length,
-                identities,
-                sequence_length + 1,
-                sequence_length * (sequence_length + 1),
-                sequence_length * (sequence_length + 1) // 2,
-            )
-            selection = TriangularPatternSelectionEvidence(
-                recognition.pattern_key,
-                len(candidates) + 1,
-                strategy_id,
-                not pair_budget_exhausted and not candidate_budget_exhausted,
-            )
-            candidates.append(TriangularFormulaStrategyPlan(
-                strategy_id,
-                addends,
-                recognition,
-                execution,
-                selection,
-            ))
-
     reasons: list[SumStrategyTruncationReason] = []
     if pair_budget_exhausted or pairs_examined < total_pairs:
         reasons.append(SumStrategyTruncationReason.PAIR_PROBE_LIMIT)
     if candidate_budget_exhausted:
         reasons.append(SumStrategyTruncationReason.CANDIDATE_LIMIT)
+
+    if recognition is not None:
+        sequence_length = len(addends)
+        strategy_id = (
+            f"triangular-formula:{sequence_length}:"
+            f"{tuple(identity.value for identity in identities)!r}"
+        )
+        execution = TriangularFormulaExecution(
+            sequence_length,
+            identities,
+            sequence_length + 1,
+            sequence_length * (sequence_length + 1),
+            sequence_length * (sequence_length + 1) // 2,
+        )
+        selection = TriangularPatternSelectionEvidence(
+            recognition.pattern_key,
+            len(candidates) + 1,
+            strategy_id,
+            not reasons,
+        )
+        candidates.append(TriangularFormulaStrategyPlan(
+            strategy_id,
+            addends,
+            recognition,
+            execution,
+            selection,
+        ))
     if reasons:
         return SumStrategyGenerationTruncated(tuple(candidates), pairs_examined, tuple(reasons))
     return SumStrategyGenerationComplete(tuple(candidates), pairs_examined)
