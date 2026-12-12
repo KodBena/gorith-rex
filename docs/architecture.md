@@ -246,6 +246,64 @@ make memory- or derivation-history-dependent costs admissible to the rewrite
 search: `NON_LOCAL` models remain refused until the state, dominance, and
 pruning contracts below support them.
 
+## User-authored arithmetic strategy contract
+
+Scalar arithmetic procedures are a separate rule domain from mathematical
+expression rewrites. The immutable `ArithmeticStrategyCatalogue` is composed
+over Rex's existing exact `Expression` algebra and `expression_value`
+interpreter, but is never registered in `RewriteCatalogue` or the rewrite
+search frontier. Its rules describe a human-executable procedure for one
+binary addition or multiplication; rewrite rules continue to describe
+value-preserving transformations of vector/dot-product expressions.
+
+A rule declaration contains:
+
+- `ArithmeticStrategyRuleId` and positive `ArithmeticStrategyRuleVersion`;
+  a repertoire reference names the exact pair, and a catalogue cannot contain
+  two versions of one identity at once;
+- a closed binary `ArithmeticSourcePattern` with two distinct named operand
+  bindings;
+- a total, typed guard expression over those bindings (integer-domain,
+  parity, exact-divisibility, and conjunction forms);
+- a closed `ArithmeticProcedureTemplate` whose leaves are bound operands or
+  exact integer constants and whose internal nodes are exact arithmetic
+  operations; and
+- no host-language callback, source fragment, parser expression, or evaluated
+  code.
+
+The procedure template is materialized into the shared immutable expression
+algebra. Instantiation retains the exact rule version, source bindings,
+materialized expression, exact result, and a `PrimitiveOperation` trace in
+`ArithmeticProcedureExecutionWitness`. Construction and candidate admission
+replay the witness and require its denotation to equal the matched source
+operation. A false guard simply makes a rule inapplicable; a template that
+cannot be materialized in its exact integer domain or fails the source identity
+is refused with a typed rejection reason.
+
+The user's `ArithmeticStrategyRepertoire` is a distinct immutable declaration
+of available rule versions. Catalogue membership does not imply user
+availability; availability does not imply person-specific fluency; fluency
+does not prove which strategy was used on a trial; and a candidate selected by
+the optimizer is not a verified observation of the person's actual method.
+Observed strategy is fallible evidence and may later be modelled as a latent
+variable with posterior uncertainty. Stage 1 does not perform that inference.
+
+Candidate generation is scoped to one exact binary source operation. Both
+catalogue size and repertoire size are bounded at 256; per-invocation rule
+inspection is bounded at 256 and generated candidates at 256 (default 64).
+The result distinguishes complete generation from truncation and retains
+typed rejection and truncation reasons. No text format or authoring UI is
+specified here: Stage 0 establishes semantics and type contracts, not a DSL
+parser. The initial template algebra is intentionally small; additional
+operations, stateful digit transducers, wider source patterns, and candidate
+families require separately verified typed extensions.
+
+This boundary shares exact expression semantics and replay with Rex but does
+not share the vector rewrite catalogue or its global frontier. It is the
+semantic home for user-authored strategies; cost policy remains in the
+person-specific `ArithmeticStrategyCostModel`, and optimization consumes only
+validated candidates admitted by the person's repertoire.
+
 ## Arithmetic procedure and evaluation-strategy layer
 
 The arithmetic fluency types are consumed by a separate evaluation-procedure

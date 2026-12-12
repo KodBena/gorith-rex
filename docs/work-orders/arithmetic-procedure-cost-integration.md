@@ -1,6 +1,6 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: active implementation work order  
+Status: Stage 0 complete; Stage 1 active implementation  
 Implementation branch: `feat/20-terminal-arithmetic-cost-composition`  
 Base: `ce054f89c1e7b27d8af9e4d2308226470b69155a` (gorith-rex main after PR #19 merge)  
 Umbrella: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
@@ -124,11 +124,15 @@ Composite task measurements remain composite. In particular, dot-product latency
 
 ## Work sequence
 
-### Stage 0 — type the DSL boundary before implementation
+### Stage 0 — typed strategy-rule boundary
 
-Establish the public types and composition boundary for user-authored arithmetic strategy rules. Decide which parts can reuse the existing Expression algebra/replay machinery and which must remain a distinct strategy catalogue and scoped candidate generator. Specify rule identity/version, pattern bindings, guards, exact procedure templates, execution witnesses, and candidate-generation limits. Do not choose a textual serialization or authoring UI before the typed semantics are settled.
-
-The initial architectural decision should favour a separate `ArithmeticStrategyCatalogue` over the existing shared exact expression semantics. It must not be inserted directly into the dot-product rewrite catalogue or global frontier merely for superficial reuse.
+**Completed in the current implementation branch.** The canonical contract is `docs/architecture.md` §"User-authored arithmetic strategy
+contract"; implementation is `src/gorith_rex/strategy_catalogue.py`.
+The public contract includes versioned rule identity, typed bindings and
+guards, closed exact procedure templates, replay witnesses, a distinct
+user repertoire, and bounded generation with explicit rejection/truncation.
+No text parser, authoring UI, arbitrary expression evaluator, or statistical
+strategy inference is part of this stage.
 
 ### Stage 1 — integrate typed strategy candidates into terminal evaluation
 
