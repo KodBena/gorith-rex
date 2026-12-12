@@ -181,8 +181,8 @@ existing terminal-price boundary.
   implementation was added; the native backend continues to decline models
   other than its supported flat `CostProfile`.
 
-Verification: [GitHub Actions run 49030340368](https://github.com/KodBena/gorith-rex/actions/runs/49030340368)
-on Python 3.14 completed successfully: 259 tests passed in 65.57s; strict
+Verification: [GitHub Actions run 49031638842](https://github.com/KodBena/gorith-rex/actions/runs/49031638842)
+on Python 3.14 completed successfully: 259 tests passed in 58.46s; strict
 mypy reported no issues in 41 source files; C11 ABI verification, installed
 wheel verification, native build, end-to-end Python/native parity-and-timing
 benchmark, and the separate ASan/UBSan native differential job all passed.
