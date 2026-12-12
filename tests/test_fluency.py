@@ -22,6 +22,8 @@ from gorith_rex.fluency import (
     MeasuredFactFluency,
     ProceduralOnlyFact,
     ProceduralOnlyFactFallbackPolicy,
+    ProceduralOnlyPatternFallbackPolicy,
+    PatternFallbackReason,
     ReliabilityInterval,
 )
 
@@ -62,6 +64,8 @@ def profile(
         ArithmeticFluencyProfileVersion(1),
         facts,
         selected_fallback,
+        (),
+        ProceduralOnlyPatternFallbackPolicy(PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
     )
 
 
@@ -190,3 +194,42 @@ def test_column_addition_trace_rejects_negative_and_boolean_operands() -> None:
         ColumnAdditionTrace.from_operands(-1, 1)
     with pytest.raises(TypeError, match="integers"):
         ColumnAdditionTrace.from_operands(True, 1)
+
+
+def test_profile_lookup_distinguishes_measured_pattern_from_fallback() -> None:
+    key = ArithmeticPatternKey(ArithmeticPatternKind.TRIANGULAR_SEQUENCE, 5)
+    measured_pattern = MeasuredPatternFluency(key, estimate(), 18, "patterns-v1")
+    snapshot = ArithmeticFluencyProfile(
+        ArithmeticPersonId("person-opaque-1"),
+        ArithmeticFluencyProfileId("fluency-profile-2"),
+        ArithmeticFluencyProfileVersion(1),
+        (),
+        EstimatedFactFallbackPolicy(estimate(), FactFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
+        (measured_pattern,),
+        ProceduralOnlyPatternFallbackPolicy(PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
+    )
+    assert snapshot.lookup_pattern(key) == measured_pattern
+    fallback = snapshot.lookup_pattern(
+        ArithmeticPatternKey(ArithmeticPatternKind.TRIANGULAR_SEQUENCE, 7)
+    )
+    assert isinstance(fallback, ProceduralOnlyPattern)
+
+
+def test_pattern_keys_and_profile_snapshots_reject_invalid_pattern_states() -> None:
+    with pytest.raises(ValueError, match="at least three"):
+        ArithmeticPatternKey(ArithmeticPatternKind.TRIANGULAR_SEQUENCE, 2)
+    key = ArithmeticPatternKey(ArithmeticPatternKind.TRIANGULAR_SEQUENCE, 5)
+    entry = MeasuredPatternFluency(key, estimate(), 18, "patterns-v1")
+    args = (
+        ArithmeticPersonId("person-opaque-1"),
+        ArithmeticFluencyProfileId("fluency-profile-3"),
+        ArithmeticFluencyProfileVersion(1),
+        (),
+        EstimatedFactFallbackPolicy(estimate(), FactFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
+    )
+    with pytest.raises(ValueError, match="duplicate canonical pattern"):
+        ArithmeticFluencyProfile(
+            *args,
+            (entry, entry),
+            ProceduralOnlyPatternFallbackPolicy(PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
+        )

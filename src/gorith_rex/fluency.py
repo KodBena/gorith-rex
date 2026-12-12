@@ -267,6 +267,114 @@ class ProceduralOnlyFact:
 FactFluencyLookup: TypeAlias = MeasuredFactFluency | EstimatedFallbackFact | ProceduralOnlyFact
 
 
+
+class ArithmeticPatternKind(StrEnum):
+    """Pattern-level cognitive operations, distinct from atomic arithmetic facts."""
+
+    TRIANGULAR_SEQUENCE = "triangular_sequence"
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class ArithmeticPatternKey:
+    """Identity of a recognizable arithmetic pattern for one specific item size."""
+
+    kind: ArithmeticPatternKind
+    sequence_length: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, ArithmeticPatternKind):
+            raise TypeError("arithmetic pattern key requires an ArithmeticPatternKind")
+        if type(self.sequence_length) is not int or self.sequence_length < 3:
+            raise ValueError("arithmetic pattern sequence length must be at least three")
+
+    def sort_key(self) -> tuple[str, int]:
+        return (self.kind.value, self.sequence_length)
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredPatternFluency:
+    """Observed recognition latency and reliability for one pattern identity."""
+
+    key: ArithmeticPatternKey
+    estimate: FactFluencyEstimate
+    sample_count: int
+    calibration_id: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.key, ArithmeticPatternKey):
+            raise TypeError("measured pattern fluency requires an ArithmeticPatternKey")
+        if not isinstance(self.estimate, FactFluencyEstimate):
+            raise TypeError("measured pattern fluency requires a fluency estimate")
+        if type(self.sample_count) is not int or self.sample_count < 1:
+            raise ValueError("measured pattern fluency requires at least one observation")
+        if not isinstance(self.calibration_id, str) or not self.calibration_id.strip():
+            raise ValueError("measured pattern fluency requires calibration provenance")
+
+
+class PatternFallbackReason(StrEnum):
+    NOT_MEASURED_IN_SNAPSHOT = "not_measured_in_snapshot"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    OUTSIDE_CALIBRATION_SCOPE = "outside_calibration_scope"
+
+
+@dataclass(frozen=True, slots=True)
+class EstimatedPatternFallbackPolicy:
+    estimate: FactFluencyEstimate
+    reason: PatternFallbackReason
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.estimate, FactFluencyEstimate):
+            raise TypeError("estimated pattern fallback requires a fluency estimate")
+        if not isinstance(self.reason, PatternFallbackReason):
+            raise TypeError("estimated pattern fallback requires a PatternFallbackReason")
+
+
+@dataclass(frozen=True, slots=True)
+class ProceduralOnlyPatternFallbackPolicy:
+    reason: PatternFallbackReason
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.reason, PatternFallbackReason):
+            raise TypeError("procedural-only pattern fallback requires a PatternFallbackReason")
+
+
+PatternFallbackPolicy: TypeAlias = (
+    EstimatedPatternFallbackPolicy | ProceduralOnlyPatternFallbackPolicy
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EstimatedFallbackPattern:
+    key: ArithmeticPatternKey
+    estimate: FactFluencyEstimate
+    reason: PatternFallbackReason
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.key, ArithmeticPatternKey):
+            raise TypeError("estimated fallback pattern requires an ArithmeticPatternKey")
+        if not isinstance(self.estimate, FactFluencyEstimate):
+            raise TypeError("estimated fallback pattern requires a fluency estimate")
+        if not isinstance(self.reason, PatternFallbackReason):
+            raise TypeError("estimated fallback pattern requires a PatternFallbackReason")
+
+
+@dataclass(frozen=True, slots=True)
+class ProceduralOnlyPattern:
+    key: ArithmeticPatternKey
+    reason: PatternFallbackReason
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.key, ArithmeticPatternKey):
+            raise TypeError("procedural-only pattern requires an ArithmeticPatternKey")
+        if not isinstance(self.reason, PatternFallbackReason):
+            raise TypeError("procedural-only pattern requires a PatternFallbackReason")
+
+
+PatternFluencyLookup: TypeAlias = (
+    MeasuredPatternFluency | EstimatedFallbackPattern | ProceduralOnlyPattern
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ArithmeticFluencyProfile:
     """Immutable, person-specific calibration snapshot for one optimization run.
@@ -281,6 +389,8 @@ class ArithmeticFluencyProfile:
     version: ArithmeticFluencyProfileVersion
     facts: tuple[MeasuredFactFluency, ...]
     unmeasured_fallback: FactFallbackPolicy
+    patterns: tuple[MeasuredPatternFluency, ...]
+    unmeasured_pattern_fallback: PatternFallbackPolicy
 
     def __post_init__(self) -> None:
         if not isinstance(self.person_id, ArithmeticPersonId):
@@ -303,6 +413,20 @@ class ArithmeticFluencyProfile:
             raise ValueError("arithmetic fluency profile contains duplicate canonical fact keys")
         if sort_keys != tuple(sorted(sort_keys)):
             raise ValueError("arithmetic fluency profile facts must be in canonical key order")
+        if not isinstance(self.patterns, tuple) or any(
+            not isinstance(pattern, MeasuredPatternFluency) for pattern in self.patterns
+        ):
+            raise TypeError("arithmetic fluency profile patterns must be an immutable tuple of measured patterns")
+        if not isinstance(
+            self.unmeasured_pattern_fallback,
+            (EstimatedPatternFallbackPolicy, ProceduralOnlyPatternFallbackPolicy),
+        ):
+            raise TypeError("arithmetic fluency profile requires an explicit unmeasured-pattern policy")
+        pattern_keys = tuple(pattern.key.sort_key() for pattern in self.patterns)
+        if len(set(pattern_keys)) != len(pattern_keys):
+            raise ValueError("arithmetic fluency profile contains duplicate canonical pattern keys")
+        if pattern_keys != tuple(sorted(pattern_keys)):
+            raise ValueError("arithmetic fluency profile patterns must be in canonical key order")
 
     def lookup(self, key: ArithmeticFactKey) -> FactFluencyLookup:
         """Resolve an item against this snapshot without changing the snapshot."""
@@ -315,6 +439,18 @@ class ArithmeticFluencyProfile:
         if isinstance(fallback, EstimatedFactFallbackPolicy):
             return EstimatedFallbackFact(key, fallback.estimate, fallback.reason)
         return ProceduralOnlyFact(key, fallback.reason)
+
+    def lookup_pattern(self, key: ArithmeticPatternKey) -> PatternFluencyLookup:
+        """Resolve a cognitive pattern against this immutable profile snapshot."""
+        if not isinstance(key, ArithmeticPatternKey):
+            raise TypeError("pattern fluency lookup requires an ArithmeticPatternKey")
+        for pattern in self.patterns:
+            if pattern.key == key:
+                return pattern
+        fallback = self.unmeasured_pattern_fallback
+        if isinstance(fallback, EstimatedPatternFallbackPolicy):
+            return EstimatedFallbackPattern(key, fallback.estimate, fallback.reason)
+        return ProceduralOnlyPattern(key, fallback.reason)
 
 
 @dataclass(frozen=True, slots=True)

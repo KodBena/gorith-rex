@@ -27,6 +27,8 @@ from gorith_rex import (
     NearDoubleAdditionExecution,
     PairRegroupingWitness,
     ProceduralOnlyFactFallbackPolicy,
+    PatternFallbackReason,
+    ProceduralOnlyPatternFallbackPolicy,
     ProductDoublingDerivation,
     ProductPlusFactorDerivation,
     RepeatedAdditionMultiplication,
@@ -90,6 +92,8 @@ def profile(
         ArithmeticFluencyProfileVersion(1),
         entries,
         fallback,
+        (),
+        ProceduralOnlyPatternFallbackPolicy(PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
     )
 
 
