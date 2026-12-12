@@ -104,7 +104,7 @@ StrategyReorganizationEvidence: TypeAlias = (
 
 @dataclass(frozen=True, slots=True)
 class WorkingMemoryFootprint:
-    """Plan-wide count of distinct intermediates and peak simultaneously live values."""
+    """One bounded candidate strategy tree's intermediates; not plan-wide EvaluationPlan liveness."""
 
     distinct_intermediate_count: int
     peak_live_intermediate_count: int

@@ -35,6 +35,8 @@ from gorith_rex import (
     OperandParityGuard,
     ArithmeticParity,
     generate_arithmetic_strategy_candidates,
+    expression_operations,
+    PrimitiveKind,
 )
 
 
@@ -101,6 +103,12 @@ def test_user_authored_rule_is_versioned_available_and_exactly_replayable() -> N
         ArithmeticOperandBinding(ArithmeticBindingName("right"), 8),
     )
     assert witness.result == witness.replay() == 56
+    assert witness.operations == expression_operations(witness.expression)
+    assert tuple(
+        operation.site.expression_path
+        for operation in witness.operations
+        if operation.kind is PrimitiveKind.ADDITION
+    ) == ((1,),)
     assert tuple(operation.operands for operation in witness.operations) == (
         (8, 1),
         (7, 7),
@@ -279,6 +287,48 @@ def test_rule_and_candidate_budgets_report_explicit_truncation() -> None:
     assert rule_limited.reasons == (ArithmeticStrategyTruncationReason.RULE_LIMIT,)
     assert isinstance(candidate_limited, ArithmeticStrategyGenerationTruncated)
     assert candidate_limited.reasons == (ArithmeticStrategyTruncationReason.CANDIDATE_LIMIT,)
+
+
+
+def test_repertoire_availability_order_is_canonical_before_budgeted_generation() -> None:
+    first = _rule(rule_id="user.multiply.a")
+    second = _rule(rule_id="user.multiply.b")
+    catalogue = ArithmeticStrategyCatalogue((second, first))
+    first_authored_last = ArithmeticStrategyRepertoire((
+        second.reference, first.reference,
+    ))
+    first_authored_first = ArithmeticStrategyRepertoire((
+        first.reference, second.reference,
+    ))
+
+    assert first_authored_last.available_rules == (
+        first.reference, second.reference,
+    )
+    assert first_authored_last == first_authored_first
+
+    limits = ArithmeticStrategyLimits(max_rules_examined=1, max_candidates=8)
+    reversed_input = generate_arithmetic_strategy_candidates(
+        catalogue,
+        first_authored_last,
+        ArithmeticOperationKind.MULTIPLICATION,
+        7,
+        8,
+        limits,
+    )
+    ordered_input = generate_arithmetic_strategy_candidates(
+        catalogue,
+        first_authored_first,
+        ArithmeticOperationKind.MULTIPLICATION,
+        7,
+        8,
+        limits,
+    )
+
+    assert isinstance(reversed_input, ArithmeticStrategyGenerationTruncated)
+    assert isinstance(ordered_input, ArithmeticStrategyGenerationTruncated)
+    assert reversed_input == ordered_input
+    assert reversed_input.rules_examined == 1
+    assert tuple(candidate.witness.rule for candidate in reversed_input.candidates) == (first,)
 
 
 def test_guard_and_template_references_must_be_bound_by_source_pattern() -> None:

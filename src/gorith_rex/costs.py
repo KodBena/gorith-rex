@@ -285,27 +285,22 @@ def declared_cost_locality(model: RewriteCostModel) -> CostLocality | None:
     raise TypeError("a cost model's cost_locality must be a CostLocality or absent")
 
 
-def expression_cost(
-    expression: Expression,
-    model: CostModel,
-    path: tuple[int, ...] = (),
-) -> Cost:
-    """Price the syntax tree without erasing operation order or vector-axis provenance.
 
-    Dot products are interpreted as products in the left vector's retained axis
-    order followed by a left fold of additions.  Each primitive callback receives
-    the axis identity and expression path at which the operation occurs.
-    """
+def expression_operations(
+    expression: Expression,
+    path: tuple[int, ...] = (),
+) -> tuple[PrimitiveOperation, ...]:
+    """Return the canonical primitive-operation trace, including every OperationSite."""
     if isinstance(expression, (IntegerLiteral, TriangularNumber)):
-        return ZERO_COST
+        return ()
     if isinstance(expression, VectorSum):
-        total = ZERO_COST
+        operations: list[PrimitiveOperation] = []
         vector_accumulator: int | None = None
         for component in expression.vector.components:
             value = component.value
             if isinstance(expression.vector, ShiftedVector) and expression.vector.offset != 0:
                 base_value = expression.vector.base.value_at(component.axis)
-                total += model.primitive_cost(PrimitiveOperation(
+                operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (base_value, expression.vector.offset),
                     value,
@@ -315,22 +310,21 @@ def expression_cost(
                 vector_accumulator = value
             else:
                 result = vector_accumulator + value
-                total += model.primitive_cost(PrimitiveOperation(
+                operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (vector_accumulator, value),
                     result,
                     OperationSite(path, component.axis, VectorOperandSide.VECTOR),
                 ))
                 vector_accumulator = result
-        return total
+        return tuple(operations)
     if isinstance(expression, DotProduct):
-        pairs = expression.axis_pairs
-        total = ZERO_COST
+        operations: list[PrimitiveOperation] = []
         dot_accumulator: int | None = None
-        for axis, left, right in pairs:
+        for axis, left, right in expression.axis_pairs:
             if isinstance(expression.left, ShiftedVector) and expression.left.offset != 0:
                 base_value = expression.left.base.value_at(axis)
-                total += model.primitive_cost(PrimitiveOperation(
+                operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (base_value, expression.left.offset),
                     left,
@@ -338,94 +332,107 @@ def expression_cost(
                 ))
             if isinstance(expression.right, ShiftedVector) and expression.right.offset != 0:
                 base_value = expression.right.base.value_at(axis)
-                total += model.primitive_cost(PrimitiveOperation(
+                operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (base_value, expression.right.offset),
                     right,
                     OperationSite(path, axis, VectorOperandSide.RIGHT),
                 ))
-            total += model.primitive_cost(PrimitiveOperation(
+            product_value = left * right
+            operations.append(PrimitiveOperation(
                 PrimitiveKind.MULTIPLICATION,
                 (left, right),
-                left * right,
+                product_value,
                 OperationSite(path, axis),
             ))
-            product_value = left * right
-            if dot_accumulator is None:
-                dot_accumulator = product_value
-            else:
+            if dot_accumulator is not None:
                 result = dot_accumulator + product_value
-                total += model.primitive_cost(PrimitiveOperation(
+                operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (dot_accumulator, product_value),
                     result,
                     OperationSite(path, axis),
                 ))
                 dot_accumulator = result
-        return total
+            else:
+                dot_accumulator = product_value
+        return tuple(operations)
     if isinstance(expression, Sum):
-        sum_accumulator = expression_value(expression.terms[0])
-        total = expression_cost(expression.terms[0], model, path + (0,))
+        first_term = expression.terms[0]
+        sum_accumulator = expression_value(first_term)
+        operations = list(expression_operations(first_term, path + (0,)))
         for index, term in enumerate(expression.terms[1:], start=1):
+            operations.extend(expression_operations(term, path + (index,)))
             value = expression_value(term)
-            total += expression_cost(term, model, path + (index,))
             result = sum_accumulator + value
-            total += model.primitive_cost(PrimitiveOperation(
+            operations.append(PrimitiveOperation(
                 PrimitiveKind.ADDITION,
                 (sum_accumulator, value),
                 result,
                 OperationSite(path + (index,)),
             ))
             sum_accumulator = result
-        return total
+        return tuple(operations)
     if isinstance(expression, Difference):
         left = expression_value(expression.minuend)
         right = expression_value(expression.subtrahend)
         return (
-            expression_cost(expression.minuend, model, path + (0,))
-            + expression_cost(expression.subtrahend, model, path + (1,))
-            + model.primitive_cost(PrimitiveOperation(
+            *expression_operations(expression.minuend, path + (0,)),
+            *expression_operations(expression.subtrahend, path + (1,)),
+            PrimitiveOperation(
                 PrimitiveKind.SUBTRACTION,
                 (left, right),
                 left - right,
                 OperationSite(path),
-            ))
+            ),
         )
     if isinstance(expression, Product):
         left = expression_value(expression.left)
         right = expression_value(expression.right)
         return (
-            expression_cost(expression.left, model, path + (0,))
-            + expression_cost(expression.right, model, path + (1,))
-            + model.primitive_cost(PrimitiveOperation(
+            *expression_operations(expression.left, path + (0,)),
+            *expression_operations(expression.right, path + (1,)),
+            PrimitiveOperation(
                 PrimitiveKind.MULTIPLICATION,
                 (left, right),
                 left * right,
                 OperationSite(path),
-            ))
+            ),
         )
     if isinstance(expression, ExactQuotient):
         numerator = expression_value(expression.numerator)
         denominator = expression_value(expression.denominator)
         return (
-            expression_cost(expression.numerator, model, path + (0,))
-            + expression_cost(expression.denominator, model, path + (1,))
-            + model.primitive_cost(PrimitiveOperation(
+            *expression_operations(expression.numerator, path + (0,)),
+            *expression_operations(expression.denominator, path + (1,)),
+            PrimitiveOperation(
                 PrimitiveKind.EXACT_DIVISION,
                 (numerator, denominator),
                 numerator // denominator,
                 OperationSite(path),
-            ))
+            ),
         )
     if isinstance(expression, Power):
         base = expression_value(expression.base)
         return (
-            expression_cost(expression.base, model, path + (0,))
-            + model.primitive_cost(PrimitiveOperation(
+            *expression_operations(expression.base, path + (0,)),
+            PrimitiveOperation(
                 PrimitiveKind.POWER,
                 (base, expression.exponent),
                 base ** expression.exponent,
                 OperationSite(path),
-            ))
+            ),
         )
     raise TypeError(f"unsupported expression type: {type(expression).__name__}")
+
+
+def expression_cost(
+    expression: Expression,
+    model: CostModel,
+    path: tuple[int, ...] = (),
+) -> Cost:
+    """Price the canonical syntax-tree operation trace without erasing its provenance."""
+    total = ZERO_COST
+    for operation in expression_operations(expression, path):
+        total += model.primitive_cost(operation)
+    return total

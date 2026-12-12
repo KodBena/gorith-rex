@@ -33,6 +33,7 @@ from .costs import (
     VectorOperandSide,
     PrimitiveOperation,
     expression_cost,
+    expression_operations,
     load_cost_profile,
     load_default_cost_profile,
 )
@@ -558,6 +559,7 @@ __all__ = [
     "vector_sum_catalogue",
     "default_evaluation_planner",
     "expression_cost",
+    "expression_operations",
     "expression_from_linear_form",
     "expression_value",
     "fold_expression",

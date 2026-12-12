@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TypeAlias, Union
 
-from .costs import OperationSite, PrimitiveKind, PrimitiveOperation
+from .costs import PrimitiveOperation, expression_operations
 from .domain import (
     Difference,
     ExactQuotient,
@@ -332,7 +332,7 @@ class ArithmeticStrategyCatalogue:
 
 @dataclass(frozen=True, slots=True)
 class ArithmeticStrategyRepertoire:
-    """User-declared availability, deliberately separate from semantic rules and fluency."""
+    """User-declared availability set in canonical identity order; tuple order is not priority."""
 
     available_rules: tuple[ArithmeticStrategyRuleRef, ...]
 
@@ -348,6 +348,11 @@ class ArithmeticStrategyRepertoire:
         identities = tuple(reference.rule_id for reference in self.available_rules)
         if len(set(identities)) != len(identities):
             raise ValueError("arithmetic strategy repertoire contains multiple versions of one rule")
+        canonical_references = tuple(sorted(
+            self.available_rules,
+            key=lambda reference: (reference.rule_id.value, reference.version.value),
+        ))
+        object.__setattr__(self, "available_rules", canonical_references)
 
 
 @dataclass(frozen=True, slots=True)
@@ -662,56 +667,8 @@ def _expression_operation_trace(
     expression: Expression,
     path: tuple[int, ...] = (),
 ) -> tuple[PrimitiveOperation, ...]:
-    if isinstance(expression, IntegerLiteral):
-        return ()
-    if isinstance(expression, Sum):
-        traces: list[PrimitiveOperation] = []
-        values: list[int] = []
-        for index, term in enumerate(expression.terms):
-            traces.extend(_expression_operation_trace(term, path + (index,)))
-            values.append(expression_value(term))
-        accumulator = values[0]
-        for index, value in enumerate(values[1:], start=1):
-            result = accumulator + value
-            traces.append(PrimitiveOperation(
-                PrimitiveKind.ADDITION, (accumulator, value), result, OperationSite(path + (index - 1,)),
-            ))
-            accumulator = result
-        return tuple(traces)
-    if isinstance(expression, Difference):
-        left = expression_value(expression.minuend)
-        right = expression_value(expression.subtrahend)
-        return (
-            *_expression_operation_trace(expression.minuend, path + (0,)),
-            *_expression_operation_trace(expression.subtrahend, path + (1,)),
-            PrimitiveOperation(
-                PrimitiveKind.SUBTRACTION, (left, right), left - right, OperationSite(path),
-            ),
-        )
-    if isinstance(expression, Product):
-        left = expression_value(expression.left)
-        right = expression_value(expression.right)
-        return (
-            *_expression_operation_trace(expression.left, path + (0,)),
-            *_expression_operation_trace(expression.right, path + (1,)),
-            PrimitiveOperation(
-                PrimitiveKind.MULTIPLICATION, (left, right), left * right, OperationSite(path),
-            ),
-        )
-    if isinstance(expression, ExactQuotient):
-        numerator = expression_value(expression.numerator)
-        denominator = expression_value(expression.denominator)
-        return (
-            *_expression_operation_trace(expression.numerator, path + (0,)),
-            *_expression_operation_trace(expression.denominator, path + (1,)),
-            PrimitiveOperation(
-                PrimitiveKind.EXACT_DIVISION,
-                (numerator, denominator),
-                numerator // denominator,
-                OperationSite(path),
-            ),
-        )
-    raise TypeError(f"unsupported procedure template expression: {type(expression).__name__}")
+    """Retain the exact shared operation trace for a declarative procedure witness."""
+    return expression_operations(expression, path)
 
 
 def _template_shape(node: ArithmeticProcedureTemplateNode) -> tuple[int, int]:

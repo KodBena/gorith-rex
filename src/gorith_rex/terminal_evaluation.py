@@ -22,6 +22,7 @@ from .costs import (
     VectorOperandSide,
     ZERO_COST,
     declared_cost_locality,
+    expression_operations,
 )
 from .domain import (
     Difference,
@@ -407,12 +408,12 @@ class ProcedureAwareCostModel:
             (rule.rule_id.value, rule.version.value)
             for rule in self.strategy_catalogue.rules
         ))
-        repertoire_versions = tuple(sorted(
+        repertoire_versions = tuple(
             (reference.rule_id.value, reference.version.value)
             for reference in self.repertoire.available_rules
-        ))
+        )
         return "|".join((
-            "procedure-aware-terminal-v1",
+            "procedure-aware-terminal-v2",
             self.base_cost_model.identity,
             self.profile.person_id.value,
             self.profile.profile_id.value,
@@ -514,7 +515,9 @@ def _price_expression(
             _price_expression(term, path + (index,), model, total)
         operands = tuple(expression_value(term) for term in expression.terms)
         if any(value < 0 for value in operands):
-            operations = _left_fold_operations(PrimitiveKind.ADDITION, operands, path)
+            operations = expression_operations(
+                Sum(tuple(IntegerLiteral(value) for value in operands)), path,
+            )
             _record_fallback(
                 path, TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
                 operations, (), model, total,
@@ -861,24 +864,6 @@ def _record_fallback(
     for operation in operations:
         total.add_primitive(operation, model.base_cost_model)
     total.decisions.append(TerminalPrimitiveFallback(path, reason, operations, generations))
-
-
-def _left_fold_operations(
-    kind: PrimitiveKind,
-    operands: tuple[int, ...],
-    path: tuple[int, ...],
-) -> tuple[PrimitiveOperation, ...]:
-    if len(operands) < 2:
-        raise ValueError("left-fold fallback requires at least two operands")
-    accumulator = operands[0]
-    operations: list[PrimitiveOperation] = []
-    for index, operand in enumerate(operands[1:], start=1):
-        result = accumulator + operand if kind is PrimitiveKind.ADDITION else accumulator * operand
-        operations.append(PrimitiveOperation(
-            kind, (accumulator, operand), result, OperationSite(path + (index - 1,)),
-        ))
-        accumulator = result
-    return tuple(operations)
 
 
 def _vector_sum_operations(

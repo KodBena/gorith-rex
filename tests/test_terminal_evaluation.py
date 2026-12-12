@@ -7,6 +7,7 @@ import pytest
 
 from gorith_rex import (
     ArithmeticBindingName,
+    AlwaysApplicable,
     ArithmeticFactKey,
     ArithmeticFactKind,
     ArithmeticFluencyProfile,
@@ -19,6 +20,7 @@ from gorith_rex import (
     ArithmeticProcedureTemplate,
     ArithmeticSourcePattern,
     ArithmeticStrategyCatalogue,
+    ArithmeticStrategyGenerationTruncated,
     CostedDeclarativeArithmeticStrategy,
     CostedMultiplicationProcedure,
     CostedSumStrategy,
@@ -71,6 +73,8 @@ from gorith_rex import (
     VectorSum,
     WorkingMemoryFootprint,
     default_catalogue,
+    expression_cost,
+    expression_operations,
     default_evaluation_planner,
     load_default_cost_profile,
     optimize,
@@ -89,6 +93,7 @@ from gorith_rex.strategy_costs import (
     StrategySelectionEvidence,
 )
 from gorith_rex.sum_strategies import PairRegroupingWitness, OriginalOrderEvaluation
+from gorith_rex.rules.api import RewriteApplication
 
 
 def _estimate() -> FactFluencyEstimate:
@@ -202,6 +207,7 @@ def _model(
     *,
     catalogue: ArithmeticStrategyCatalogue = ArithmeticStrategyCatalogue(()),
     repertoire: ArithmeticStrategyRepertoire = ArithmeticStrategyRepertoire(()),
+    strategy_limits: ArithmeticStrategyLimits = ArithmeticStrategyLimits(),
 ) -> ProcedureAwareCostModel:
     return ProcedureAwareCostModel(
         load_default_cost_profile(),
@@ -209,6 +215,7 @@ def _model(
         SyntheticStrategyCosts(),
         catalogue,
         repertoire,
+        strategy_limits=strategy_limits,
     )
 
 
@@ -536,6 +543,130 @@ def test_optimizer_preserves_terminal_evidence_and_dijkstra_best_first_different
     assert dijkstra.plan.total_cost == best_first.plan.total_cost
     assert dijkstra.plan.terminal_evaluation.value == best_first.plan.terminal_evaluation.value
     assert dijkstra.search_complete and best_first.search_complete
+
+
+
+def test_repertoire_order_is_canonical_for_model_identity_and_bounded_pricing() -> None:
+    left = ArithmeticBindingName("left")
+    right = ArithmeticBindingName("right")
+    source = ArithmeticSourcePattern(ArithmeticOperationKind.MULTIPLICATION, left, right)
+    product = ArithmeticTemplateApply(
+        ArithmeticTemplateOperator.MULTIPLICATION,
+        BoundOperandReference(left),
+        BoundOperandReference(right),
+    )
+    simple = ArithmeticStrategyRule(
+        ArithmeticStrategyRuleId("user.multiply.a"),
+        ArithmeticStrategyRuleVersion(1),
+        source,
+        AlwaysApplicable(),
+        ArithmeticProcedureTemplate(product),
+    )
+    with_zero = ArithmeticStrategyRule(
+        ArithmeticStrategyRuleId("user.multiply.b"),
+        ArithmeticStrategyRuleVersion(1),
+        source,
+        AlwaysApplicable(),
+        ArithmeticProcedureTemplate(ArithmeticTemplateApply(
+            ArithmeticTemplateOperator.ADDITION,
+            product,
+            ArithmeticTemplateConstant(0),
+        )),
+    )
+    catalogue = ArithmeticStrategyCatalogue((simple, with_zero))
+    forward = ArithmeticStrategyRepertoire((with_zero.reference, simple.reference))
+    reverse = ArithmeticStrategyRepertoire((simple.reference, with_zero.reference))
+    limits = ArithmeticStrategyLimits(max_rules_examined=1, max_candidates=8)
+    forward_model = _model(
+        _profile(procedural_only=True),
+        catalogue=catalogue,
+        repertoire=forward,
+        strategy_limits=limits,
+    )
+    reverse_model = _model(
+        _profile(procedural_only=True),
+        catalogue=catalogue,
+        repertoire=reverse,
+        strategy_limits=limits,
+    )
+    expression = Product(IntegerLiteral(7), IntegerLiteral(8))
+
+    assert forward_model.repertoire.available_rules == (simple.reference, with_zero.reference)
+    assert forward_model.identity == reverse_model.identity
+    assert forward_model.identity.startswith("procedure-aware-terminal-v2|")
+
+    forward_result = forward_model.terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    reverse_result = reverse_model.terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    forward_operation = _only_operation(forward_result, PrimitiveKind.MULTIPLICATION)
+    reverse_operation = _only_operation(reverse_result, PrimitiveKind.MULTIPLICATION)
+
+    assert forward_result.decisions == reverse_result.decisions
+    assert forward_result.cost == reverse_result.cost
+    forward_generation = forward_operation.generations[1]
+    reverse_generation = reverse_operation.generations[1]
+    assert isinstance(forward_generation, ArithmeticStrategyGenerationTruncated)
+    assert isinstance(reverse_generation, ArithmeticStrategyGenerationTruncated)
+    assert forward_generation == reverse_generation
+    assert tuple(item.witness.rule for item in forward_generation.candidates) == (simple,)
+
+
+def test_sum_fallback_operation_sites_and_site_sensitive_prices_match_legacy_trace() -> None:
+    class SiteSensitiveCostModel:
+        @property
+        def identity(self) -> str:
+            return "site-sensitive-test-v1"
+
+        @property
+        def cost_locality(self) -> CostLocality:
+            return CostLocality.LOCAL
+
+        def __init__(self) -> None:
+            self.operations: list[PrimitiveOperation] = []
+
+        def rewrite_cost(self, application: RewriteApplication) -> Cost:
+            return Cost.parse(0)
+
+        def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
+            self.operations.append(operation)
+            return Cost.parse(
+                10 + sum(
+                    (index + 1) * path_index
+                    for index, path_index in enumerate(operation.site.expression_path)
+                ),
+            )
+
+    expression = Sum((
+        IntegerLiteral(-3),
+        IntegerLiteral(5),
+        IntegerLiteral(4),
+    ))
+    legacy_base = SiteSensitiveCostModel()
+    legacy_cost = expression_cost(expression, legacy_base)
+    terminal_base = SiteSensitiveCostModel()
+    terminal_model = ProcedureAwareCostModel(
+        terminal_base,
+        _profile(procedural_only=True),
+        SyntheticStrategyCosts(),
+        ArithmeticStrategyCatalogue(()),
+        ArithmeticStrategyRepertoire(()),
+    )
+    terminal = terminal_model.terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    canonical_trace = expression_operations(
+        Sum(tuple(IntegerLiteral(value) for value in (-3, 5, 4))),
+    )
+
+    assert tuple(operation.site.expression_path for operation in terminal.primitive_operations) == (
+        (1,), (2,),
+    )
+    assert terminal.primitive_operations == legacy_base.operations == terminal_base.operations
+    assert terminal.primitive_operations == canonical_trace
+    assert terminal.breakdown.legacy_primitive_operations == legacy_cost == Cost.parse(23)
 
 
 def test_composed_cost_model_has_no_locality_shortcut_and_refuses_nonlocal_base() -> None:
