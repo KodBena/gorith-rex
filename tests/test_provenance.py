@@ -231,75 +231,60 @@ def test_overlapping_localized_regions_are_rejected() -> None:
         tuple(applications_for(Product(IntegerLiteral(2), IntegerLiteral(3)), RewriteCatalogue((OverlappingRule(),))))
 
 
-def test_equal_coefficient_dot_product_footprints_only_mark_grouped_axes() -> None:
+def test_equal_coefficient_dot_product_footprint_encloses_one_coalesced_result() -> None:
+    # Regression witness from the Gorith UI: coefficient 1 is grouped across
+    # non-contiguous axes 0, 1, 4, and 6; 2, 3, and 5 remain in the DotProduct.
     source = DotProduct(
-        Vector.from_values((2, 3, 5, 7, 11, 13)),
-        Vector.from_values((3, 5, 3, 7, 5, 11)),
+        Vector.from_values((2, 3, 5, 7, 11, 13, 17)),
+        Vector.from_values((1, 1, 2, 3, 1, 5, 1)),
     )
     applications = tuple(applications_for(
         source, RewriteCatalogue((EqualCoefficientCoalescingRule(),)),
     ))
-    assert len(applications) == 2
+    assert len(applications) == 1
+    application = applications[0]
+    witness = application.witness
+    assert isinstance(witness, EqualCoefficientCoalescingWitness)
+    assert witness.coefficient == 1
+    assert witness.grouped_axes == (
+        AxisId(0), AxisId(1), AxisId(4), AxisId(6),
+    )
+    assert witness.remaining_axes == (AxisId(2), AxisId(3), AxisId(5))
 
-    grouped_partitions: set[tuple[AxisId, ...]] = set()
-    for application in applications:
-        witness = application.witness
-        assert isinstance(witness, EqualCoefficientCoalescingWitness)
-        grouped_partitions.add(witness.grouped_axes)
-        assert witness.remaining_axes == tuple(
-            axis for axis in source.left.axes if axis not in witness.grouped_axes
-        )
+    assert isinstance(application.after_subexpression, Sum)
+    grouped_product = application.after_subexpression.terms[0]
+    assert isinstance(grouped_product, Product)
+    assert grouped_product.left == IntegerLiteral(1)
+    assert isinstance(grouped_product.right, VectorSum)
+    assert grouped_product.right.vector.axes == witness.grouped_axes
 
-        assert isinstance(application.after_subexpression, Sum)
-        grouped_product = application.after_subexpression.terms[0]
-        assert isinstance(grouped_product, Product)
-        assert grouped_product.left == IntegerLiteral(witness.coefficient)
-        assert isinstance(grouped_product.right, VectorSum)
-        assert grouped_product.right.vector.axes == witness.grouped_axes
+    expected_sources = tuple(
+        VectorAxisAddress((), role, axis)
+        for axis in witness.grouped_axes
+        for role in (VectorRole.LEFT, VectorRole.RIGHT)
+    )
+    expected_footprint = LocalizedFootprint((
+        LocalizedCorrespondence(expected_sources, (ExpressionAddress((0,)),)),
+    ))
+    assert application.footprint == expected_footprint
+    validate_footprint(
+        application.footprint,
+        application.before_subexpression,
+        application.after_subexpression,
+    )
 
-        expected_sources = tuple(
-            VectorAxisAddress((), role, axis)
-            for axis in witness.grouped_axes
-            for role in (VectorRole.LEFT, VectorRole.RIGHT)
-        )
-        expected_results = tuple(
-            VectorAxisAddress((0, 1), VectorRole.VECTOR, axis)
-            for axis in witness.grouped_axes
-        ) + (ExpressionAddress((0, 0)),)
-        expected_footprint = LocalizedFootprint((
-            LocalizedCorrespondence(expected_sources, expected_results),
-        ))
-        assert application.footprint == expected_footprint
-        validate_footprint(
-            application.footprint,
-            application.before_subexpression,
-            application.after_subexpression,
-        )
+    region = application.footprint.regions[0]
+    assert isinstance(region, LocalizedCorrespondence)
+    assert len(region.sources) == 2 * len(witness.grouped_axes)
+    assert set(region.sources) == set(expected_sources)
+    assert region.results == (ExpressionAddress((0,)),)
+    assert not any(isinstance(address, VectorAxisAddress) for address in region.results)
 
-        region = application.footprint.regions[0]
-        assert isinstance(region, LocalizedCorrespondence)
-        source_axes = {
-            address.axis for address in region.sources
-            if isinstance(address, VectorAxisAddress)
-        }
-        result_axes = {
-            address.axis for address in region.results
-            if isinstance(address, VectorAxisAddress)
-        }
-        assert source_axes == set(witness.grouped_axes)
-        assert result_axes == set(witness.grouped_axes)
-        assert ExpressionAddress((0, 0)) in region.results
-
-        residual = application.after_subexpression.terms[1]
-        assert isinstance(residual, DotProduct)
-        assert residual.left.axes == witness.remaining_axes
-        assert residual.right.axes == witness.remaining_axes
-        assert expression_value(application.after_subexpression) == expression_value(source)
-
-    assert grouped_partitions == {
-        (AxisId(0), AxisId(2)),
-        (AxisId(1), AxisId(4)),
-    }
+    residual = application.after_subexpression.terms[1]
+    assert isinstance(residual, DotProduct)
+    assert residual.left.axes == witness.remaining_axes
+    assert residual.right.axes == witness.remaining_axes
+    assert expression_value(application.after_subexpression) == expression_value(source)
 
 
 def test_equal_coefficient_dot_product_footprint_handles_product_replacement() -> None:
@@ -324,10 +309,7 @@ def test_equal_coefficient_dot_product_footprint_handles_product_replacement() -
         for axis in witness.grouped_axes
         for role in (VectorRole.LEFT, VectorRole.RIGHT)
     )
-    expected_results = tuple(
-        VectorAxisAddress((1,), VectorRole.VECTOR, axis)
-        for axis in witness.grouped_axes
-    ) + (ExpressionAddress((0,)),)
+    expected_results = (ExpressionAddress(()),)
     assert application.footprint == LocalizedFootprint((
         LocalizedCorrespondence(expected_sources, expected_results),
     ))
@@ -373,10 +355,7 @@ def test_equal_coefficient_dot_product_footprint_preserves_shifted_right_offset(
         for axis in witness.grouped_axes
         for role in (VectorRole.LEFT, VectorRole.RIGHT)
     )
-    expected_results = tuple(
-        VectorAxisAddress((0, 1), VectorRole.VECTOR, axis)
-        for axis in witness.grouped_axes
-    ) + (ExpressionAddress((0, 0)),)
+    expected_results = (ExpressionAddress((0,)),)
     assert application.footprint == LocalizedFootprint((
         LocalizedCorrespondence(expected_sources, expected_results),
     ))
