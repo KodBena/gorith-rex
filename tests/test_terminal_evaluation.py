@@ -67,6 +67,7 @@ from gorith_rex import (
     TerminalStrategyChoiceEvidence,
     Vector,
     VectorComponent,
+    VectorSum,
     WorkingMemoryFootprint,
     default_catalogue,
     default_evaluation_planner,
@@ -559,3 +560,16 @@ def test_terminal_candidate_generation_retains_truncation_status() -> None:
     operation = _only_operation(terminal)
     assert not operation.candidate_generation_complete
     assert not terminal.candidate_generation_complete
+
+
+
+def test_single_component_vector_sum_has_no_phantom_primitive_operation() -> None:
+    expression = VectorSum(Vector((VectorComponent(AxisId(9), 12),)))
+    terminal = _model(_profile()).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+
+    assert terminal.value == 12
+    assert terminal.decisions == ()
+    assert terminal.primitive_operations == ()
+    assert terminal.cost == Cost.parse(0)

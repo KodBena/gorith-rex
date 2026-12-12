@@ -68,9 +68,6 @@ from .strategy_costs import (
     CostedMultiplicationProcedure,
     CostedSumStrategy,
     MultiplicationChoiceSelectionEvidence,
-    SumStrategyGenerationComplete,
-    SumStrategyGenerationTruncated,
-    SumStrategyLimits,
     TerminalStrategyChoiceEvidence,
     WorkingMemoryFootprint,
     price_declarative_arithmetic_strategy,
@@ -80,7 +77,10 @@ from .strategy_costs import (
 from .sum_strategies import (
     SumAddend,
     SumAddendIdentity,
+    SumStrategyGenerationComplete,
     SumStrategyGenerationResult,
+    SumStrategyGenerationTruncated,
+    SumStrategyLimits,
     generate_sum_strategies,
 )
 
@@ -589,9 +589,10 @@ def _price_expression(
         return
     if isinstance(expression, VectorSum):
         operations = _vector_sum_operations(expression, path)
-        _record_fallback(
-            path, TerminalFallbackReason.COMPOSITE_VECTOR_SUM, operations, (), model, total,
-        )
+        if operations:
+            _record_fallback(
+                path, TerminalFallbackReason.COMPOSITE_VECTOR_SUM, operations, (), model, total,
+            )
         return
     raise TypeError(f"unsupported expression type: {type(expression).__name__}")
 
@@ -715,25 +716,25 @@ def _price_product_operation(
         and isinstance(declared_generation, ArithmeticStrategyGenerationComplete)
     )
     alternatives: list[TerminalProcedureAlternative] = []
-    for candidate in builtin_candidates:
+    for builtin_candidate in builtin_candidates:
         source_evidence = MultiplicationChoiceSelectionEvidence(
-            candidate_count, candidate.strategy_id, complete,
+            candidate_count, builtin_candidate.strategy_id, complete,
         )
         selection = TerminalStrategyChoiceEvidence(
-            candidate_count, candidate.strategy_id, complete, source_evidence,
+            candidate_count, builtin_candidate.strategy_id, complete, source_evidence,
         )
         alternatives.append(price_multiplication_procedure_candidate(
-            candidate, model.strategy_cost_model, selection,
+            builtin_candidate, model.strategy_cost_model, selection,
         ))
-    for candidate in declared_candidates:
+    for declarative_candidate in declared_candidates:
         selection = TerminalStrategyChoiceEvidence(
             candidate_count,
-            candidate.strategy_id,
+            declarative_candidate.strategy_id,
             complete,
-            candidate.witness.rule,
+            declarative_candidate.witness.rule,
         )
         alternatives.append(price_declarative_arithmetic_strategy(
-            candidate, model.strategy_cost_model, selection,
+            declarative_candidate, model.strategy_cost_model, selection,
         ))
     ranked = tuple(sorted(
         alternatives,

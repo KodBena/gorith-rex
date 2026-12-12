@@ -382,9 +382,9 @@ explicit fallback operations also retain that model's primitive prices.
 Existing `CostModel` implementations used directly are unchanged.
 
 The terminal result is `ProcedureAwareTerminalEvaluation`. It retains the
-exact terminal `Expression` and `EvaluationPlan`, fluency profile ID and
-version, both cost-model identities, exact denotation, the complete cost
-breakdown, and typed decisions. Each `TerminalOperationPricing` records its
+exact terminal `Expression` and `EvaluationPlan`, typed person identity,
+fluency profile ID and version, both cost-model identities, exact denotation,
+the complete cost breakdown, and typed decisions. Each `TerminalOperationPricing` records its
 `OperationSite`, exact operands/result, all priced alternatives, the selected
 least-cost typed procedure/tree, and the complete or truncated candidate
 generation result. If no candidate can be admitted, a
