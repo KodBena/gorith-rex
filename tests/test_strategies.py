@@ -12,6 +12,7 @@ from gorith_rex import (
     ArithmeticPatternKey,
     ArithmeticPatternKind,
     ArithmeticFluencyProfileId,
+    EstimatedFallbackPattern,
     ArithmeticFluencyProfileVersion,
     ArithmeticPersonId,
     ColumnAdditionExecution,
@@ -127,6 +128,15 @@ def test_triangular_recognition_requires_an_exact_permutation_and_profile_suppor
     assert isinstance(recognition.fluency, MeasuredPatternFluency)
     assert recognition.fluency.sample_count == 20
     assert recognize_triangular_sequence(addends, profile()) is None
+    estimated_profile = replace(
+        profile(),
+        unmeasured_pattern_fallback=EstimatedPatternFallbackPolicy(
+            estimate(), PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT,
+        ),
+    )
+    estimated_recognition = recognize_triangular_sequence(addends, estimated_profile)
+    assert isinstance(estimated_recognition, TriangularSequenceRecognition)
+    assert isinstance(estimated_recognition.fluency, EstimatedFallbackPattern)
     assert recognize_triangular_sequence(
         (
             SumAddend(SumAddendIdentity("one"), 1),
