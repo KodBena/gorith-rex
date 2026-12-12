@@ -9,7 +9,10 @@ from .addition_procedures import (
     DirectAdditionRetrieval, NearDoubleAdditionExecution, RetrievableFactFluency,
 )
 from .costs import Cost
-from .fluency import ColumnAdditionTrace, EstimatedFallbackFact, MeasuredFactFluency, ProceduralOnlyFact
+from .fluency import (
+    ColumnAdditionTrace, EstimatedFallbackFact, FactFluencyLookup,
+    MeasuredFactFluency, ProceduralOnlyFact,
+)
 from .multiplication_procedures import (
     DirectMultiplicationRetrieval, IdentityProductProcedure, MultiplicationProcedure,
     MultiplicationProcedureCandidate, MultiplicationGenerationComplete,
@@ -25,7 +28,7 @@ from .sum_strategies import (
     PairRegroupingWitness, OriginalOrderEvaluation, SumAdditionNode,
     SumEvaluationNode, SumPairRecognition, SumStrategyGenerationComplete,
     SumStrategyGenerationTruncated, SumStrategyGenerationResult, SumStrategyPlan,
-    SumStrategyTruncationReason, _sum_addition_nodes,
+    SumStrategyTruncationReason, NoPairRecognition, SumAddendLeaf, _sum_addition_nodes,
 )
 
 @dataclass(frozen=True, slots=True)

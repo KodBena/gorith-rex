@@ -453,7 +453,7 @@ def generate_sum_strategies(
                 pieces.append(pair)
             elif index != right_index:
                 pieces.append(_SumLeafBlueprint(addend))
-        grouped_root = _left_fold_blueprint(tuple(pieces))
+        grouped_root = pieces[0] if len(pieces) == 1 else _left_fold_blueprint(tuple(pieces))
         pair_ids = (addends[left_index].identity, addends[right_index].identity)
         blueprints.append((
             grouped_root,

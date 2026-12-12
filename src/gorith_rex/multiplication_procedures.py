@@ -7,7 +7,7 @@ from typing import TypeAlias
 
 from .addition_procedures import (
     AdditionMethod, BasicAdditionMethod, ColumnAdditionExecution,
-    DirectAdditionRetrieval, RetrievableFactFluency,
+    DirectAdditionRetrieval, NearDoubleAdditionExecution, RetrievableFactFluency,
     _basic_addition_method_candidates, addition_method_candidates,
 )
 from .fluency import (
@@ -533,7 +533,7 @@ def generate_multiplication_procedures(
                 for addition in addition_method_candidates(
                     base_key.value, anchor, profile, include_near_double=True,
                 ):
-                    recognition = ProductPlusFactorRecognition(
+                    recognition: ProductRecognition = ProductPlusFactorRecognition(
                         target, anchor, other, base_key,
                     )
                     candidate = MultiplicationProcedureCandidate(
