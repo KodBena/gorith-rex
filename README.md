@@ -142,6 +142,8 @@ for identities, preconditions, limitations, and further candidates.
 
 ## Costs and search
 
+The next integration work is specified in the [arithmetic procedure cost-integration work order](docs/work-orders/arithmetic-procedure-cost-integration.md), including the non-associative cost of n-ary operation trees and the staged measurement-to-profile and SPA path.
+
 The default optimizer, `optimize`, uses bounded Dijkstra search. Its current
 objective is rewrite cost plus primitive-operation cost. Search limits cap
 expansions, rewrite depth, expression size, and generated applications. An
