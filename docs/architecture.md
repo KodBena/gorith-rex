@@ -206,6 +206,103 @@ but does not yet assign a separate cost to working-memory occupancy or task
 scheduling. Those are future interpretations of preserved structure, not
 claims already covered by the current objective.
 
+## Arithmetic fluency snapshots and verified procedures
+
+`ArithmeticFluencyProfile` is an immutable calibration snapshot bound to an
+opaque person identity, a stable profile identity, and a positive version.
+One optimization run must retain one snapshot; new observations produce a
+later version rather than mutating the profile under an active search.
+
+`ArithmeticFactKey` gives each binary fact one canonical identity.
+Addition and multiplication normalize operand order because they are
+commutative; subtraction and exact division preserve order. Exact-division
+keys reject zero denominators and non-integral results. Profiles contain
+item-specific measured entries in canonical order, with duplicate keys
+rejected.
+
+A measured entry keeps retrieval latency and correctness reliability as
+separate uncertainty intervals, together with sample count and calibration
+provenance. Lookup of an absent fact returns a typed fallback result. A profile
+must choose either an explicit uncertain fallback estimate or a
+procedural-only disposition; absence is never interpreted as a memorized /
+not-memorized boolean, a fabricated measurement, or an untagged null. This
+supports individual facts differing within one person's profile while keeping
+unmeasured items honest.
+
+`ColumnAdditionTrace` is a candidate mental procedure, not a universal
+assumption about how a person adds. Its least-significant-first columns expose
+both input digits, incoming carry, column total, result digit, and outgoing
+carry. Each column validates its local arithmetic, and the complete trace is
+recomputed from the exact non-negative operands and checked by replay. A
+consumer can therefore price digit-fact retrieval, carry creation, and carry
+propagation without reconstructing the evidence from a scalar operation.
+
+These types record the current-state observations and one exact procedural
+witness; they do not yet infer a latent strategy, select among procedures, or
+map latency / correctness to the optimizer's relative-effort unit. That
+projection and the strategy-selection contract must be explicit and versioned.
+The packaged cost table remains provisional and unchanged. These types do not
+make memory- or derivation-history-dependent costs admissible to the rewrite
+search: `NON_LOCAL` models remain refused until the state, dominance, and
+pruning contracts below support them.
+
+## Arithmetic procedure and evaluation-strategy layer
+
+The arithmetic fluency types are consumed by a separate evaluation-procedure
+layer. A procedure is not a mathematical expression rewrite: the expression
+and its derivation continue to answer *why the transformation is equivalent*;
+a `SumStrategyPlan` or `MultiplicationProcedureCandidate` records *how a
+person may execute the arithmetic*. Candidate plans are immutable and replay
+to the exact source value.
+
+Addition exposes distinct direct fact retrieval, verified column addition, and
+near-double composition. A procedural-only fluency lookup suppresses direct
+retrieval for that fact; the column procedure remains available and retains
+the typed status of each digit fact. A near-double route composes the double
+and increment as two independently checked addition methods.
+
+Multiplication generation compares direct retrieval with a bounded collection
+of exact routes: one-factor increment, doubling an even factor, repeated
+addition, and the zero / identity cases. A derived-fact route requires the
+subfact to have a retrievable measured or explicitly estimated fluency entry;
+the target itself need not be directly retrievable. Recognition evidence is
+checked against the procedure it accompanies. Repeated addition is bounded by
+its repetition count, and candidate exhaustion is returned as a typed
+incomplete result.
+
+An n-term sum retains one stable identity per original addend. Evaluation trees
+retain those identities at their leaves, and the regrouping witness carries the
+original order, actual evaluation order, and selected pair. The initial
+candidate family compares expression-order left fold with one recognized
+source pair grouped first: units complements to ten, doubles, and near-doubles.
+Pair probes and final procedure candidates have independent deterministic
+bounds. Too many source terms, exhausted pair probes, or exhausted candidate
+budgets produce a typed truncated result, never a result labelled complete.
+Candidate expansion is lazy under the candidate budget.
+
+`ArithmeticStrategyCostModel` is an injected immutable policy. It prices
+retrieval observations, procedure/carry execution, pattern recognition,
+candidate selection, reorganization, and working-memory occupancy separately.
+The resulting breakdown is inspectable and rankings retain whether candidate
+generation was complete. No strategy cost coefficients are guessed or added to
+the provisional rewrite `CostProfile`.
+
+The current procedure set is an explicit initial catalogue, not a claim that
+people use one universal method. An additional triangular-formula candidate is
+available only when the source addends are an exact permutation of 1..n and
+the immutable person profile permits measured or estimated recognition of
+that sequence length. Its recognition witness preserves source identities and
+order; the formula-execution witness is separately priced from recognition.
+A procedural-only pattern fallback does not invent recognition fluency and
+therefore suppresses this candidate.
+
+Compensation, place-value transformations, larger/multi-pair associations,
+strategy self-report calibration, and latent strategy inference remain
+additional obligations. Until suitable observations and a separate inference
+contract exist, time / accuracy observations are not converted into asserted
+strategy labels. These costs remain outside the rewrite optimizer's
+expression-only frontier; non-local search remains refused.
+
 ## The teacher objective and the cost components it requires
 
 The optimizer is a teacher: it should present the derivation that is cheapest
@@ -461,3 +558,21 @@ may need, register the rule in an explicit catalogue, add a cost to each
 profile enabling it, and test applicability, refusal, exact value preservation,
 and composition. Update the rewrite-rule concordance in the same change. The
 optimizer should not need modification merely because a rule is added.
+
+## Non-associative human cost of n-ary arithmetic
+
+Associativity of integer addition or multiplication is a mathematical equivalence; it is not a human-cost equivalence. A reduction over an ordered collection of summands or factors must be represented by an explicit evaluation tree whose internal nodes retain their exact operands and selected arithmetic procedures.
+
+For example, the source terms 6, 5, and 4 can be evaluated as either:
+
+- `(6 + 5) + 4`: the first operation produces 11 and has a units-column carry;
+- `(6 + 4) + 5`: the first operation produces 10 without a carry.
+
+Both trees produce 15, but they expose different intermediate facts and procedure traces. The cost model must price every internal operation from that node's exact operands and profile evidence, then separately account for the selected pattern's recognition, selection, and reorganization where applicable. A list-level cost based only on the operand multiset, number of operators, or final value would erase this distinction and is not an admissible representation of human arithmetic effort.
+
+The new `SumStrategyPlan` therefore preserves original addend identities at leaves and exact binary addition methods at internal nodes. The current bounded generator explores expression-order left fold and one recognized source-pair grouping (complement-to-ten, double, or near-double); it does not claim exhaustive enumeration of all association trees or multi-pair partitions. Multiplication over a factor sequence requires the analogous source-identified product tree before reassociation can be priced honestly. Dot-product products must continue to be paired by stable `AxisId`; accumulation alternatives must preserve those source pairings.
+
+This operation-tree cost is distinct from rewrite cost. A rewrite application establishes mathematical equivalence; an evaluation tree specifies the human calculation. Do not charge a cognitive event twice merely because it can be described both as a rewrite and as an evaluation strategy.
+
+See [the arithmetic procedure integration work order](work-orders/arithmetic-procedure-cost-integration.md) for the staged terminal-cost integration, bounded candidate expansion, measurement projection, SPA acquisition, and eventual non-local search work.
+
