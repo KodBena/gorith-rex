@@ -9,7 +9,14 @@ from .addition_procedures import (
     AdditionMethod, ColumnAdditionExecution, DirectAdditionRetrieval,
     NearDoubleAdditionExecution, addition_method_candidates,
 )
-from .fluency import ArithmeticFluencyProfile
+from .fluency import (
+    ArithmeticFluencyProfile,
+    ArithmeticPatternKey,
+    ArithmeticPatternKind,
+    EstimatedFallbackPattern,
+    MeasuredPatternFluency,
+    ProceduralOnlyPattern,
+)
 
 @dataclass(frozen=True, slots=True, order=True)
 class SumAddendIdentity:
@@ -305,6 +312,175 @@ class SumStrategyPlan:
         return self.root.value
 
 
+@dataclass(frozen=True, slots=True)
+class TriangularSequenceRecognition:
+    """Evidence that identified addends are exactly a permutation of 1..n."""
+
+    pattern_key: ArithmeticPatternKey
+    source_addends: tuple[SumAddend, ...]
+    fluency: MeasuredPatternFluency | EstimatedFallbackPattern
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.pattern_key, ArithmeticPatternKey):
+            raise TypeError("triangular recognition requires an ArithmeticPatternKey")
+        if self.pattern_key.kind is not ArithmeticPatternKind.TRIANGULAR_SEQUENCE:
+            raise ValueError("triangular recognition requires the triangular-sequence pattern")
+        if not isinstance(self.source_addends, tuple) or len(self.source_addends) < 3:
+            raise ValueError("triangular recognition requires at least three source addends")
+        if any(not isinstance(item, SumAddend) for item in self.source_addends):
+            raise TypeError("triangular recognition requires identified SumAddend values")
+        identities = tuple(item.identity for item in self.source_addends)
+        if len(set(identities)) != len(identities):
+            raise ValueError("triangular recognition requires unique source identities")
+        expected_values = tuple(range(1, len(self.source_addends) + 1))
+        if tuple(sorted(item.value for item in self.source_addends)) != expected_values:
+            raise ValueError("triangular recognition requires an exact permutation of 1..n")
+        if self.pattern_key.sequence_length != len(self.source_addends):
+            raise ValueError("triangular pattern length does not match the source sequence")
+        if not isinstance(self.fluency, (MeasuredPatternFluency, EstimatedFallbackPattern)):
+            raise TypeError("triangular recognition requires measured or estimated pattern fluency")
+        if self.fluency.key != self.pattern_key:
+            raise ValueError("triangular fluency evidence does not match the recognized pattern")
+
+    @property
+    def source_order(self) -> tuple[SumAddendIdentity, ...]:
+        return tuple(item.identity for item in self.source_addends)
+
+
+@dataclass(frozen=True, slots=True)
+class TriangularFormulaExecution:
+    """Exact execution witness for T(n)=n(n+1)/2 over the recognized sources."""
+
+    sequence_length: int
+    source_order: tuple[SumAddendIdentity, ...]
+    successor: int
+    product: int
+    result: int
+
+    def __post_init__(self) -> None:
+        if type(self.sequence_length) is not int or self.sequence_length < 3:
+            raise ValueError("triangular formula length must be at least three")
+        if not isinstance(self.source_order, tuple) or any(
+            not isinstance(item, SumAddendIdentity) for item in self.source_order
+        ):
+            raise TypeError("triangular formula execution requires an immutable source order")
+        if len(self.source_order) != self.sequence_length:
+            raise ValueError("triangular formula source order must contain exactly n identities")
+        if len(set(self.source_order)) != len(self.source_order):
+            raise ValueError("triangular formula source identities must be unique")
+        if type(self.successor) is not int or self.successor != self.sequence_length + 1:
+            raise ValueError("triangular formula successor must be n+1")
+        expected_product = self.sequence_length * self.successor
+        if type(self.product) is not int or self.product != expected_product:
+            raise ValueError("triangular formula product must equal n(n+1)")
+        if type(self.result) is not int or self.result != self.product // 2:
+            raise ValueError("triangular formula result must equal n(n+1)/2")
+
+    @property
+    def source_ids(self) -> tuple[SumAddendIdentity, ...]:
+        return self.source_order
+
+    @property
+    def value(self) -> int:
+        return self.result
+
+
+@dataclass(frozen=True, slots=True)
+class TriangularPatternSelectionEvidence:
+    """Auditable choice of the triangular route from generated sum strategies."""
+
+    pattern_key: ArithmeticPatternKey
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.pattern_key, ArithmeticPatternKey):
+            raise TypeError("triangular strategy selection requires an ArithmeticPatternKey")
+        if self.pattern_key.kind is not ArithmeticPatternKind.TRIANGULAR_SEQUENCE:
+            raise ValueError("triangular strategy selection requires a triangular pattern key")
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("triangular selection requires at least one generated candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("triangular selection requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("triangular candidate completeness must be boolean")
+
+
+@dataclass(frozen=True, slots=True)
+class TriangularFormulaStrategyPlan:
+    """A pattern-recognition route with separate formula-execution evidence."""
+
+    strategy_id: str
+    source_addends: tuple[SumAddend, ...]
+    recognition: TriangularSequenceRecognition
+    execution: TriangularFormulaExecution
+    selection: TriangularPatternSelectionEvidence
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.strategy_id, str) or not self.strategy_id.strip():
+            raise ValueError("triangular strategy identity must not be empty")
+        if not isinstance(self.source_addends, tuple) or len(self.source_addends) < 3:
+            raise ValueError("triangular strategy requires at least three immutable source addends")
+        if any(not isinstance(item, SumAddend) for item in self.source_addends):
+            raise TypeError("triangular strategy source terms must be SumAddend values")
+        identities = tuple(item.identity for item in self.source_addends)
+        if len(set(identities)) != len(identities):
+            raise ValueError("triangular strategy source identities must be unique")
+        if not isinstance(self.recognition, TriangularSequenceRecognition):
+            raise TypeError("triangular strategy requires sequence-recognition evidence")
+        if self.recognition.source_addends != self.source_addends:
+            raise ValueError("triangular recognition does not describe the strategy's source addends")
+        if not isinstance(self.execution, TriangularFormulaExecution):
+            raise TypeError("triangular strategy requires a formula-execution witness")
+        if self.execution.sequence_length != len(self.source_addends):
+            raise ValueError("triangular formula length does not match the source addends")
+        if self.execution.source_order != identities:
+            raise ValueError("triangular formula execution does not preserve source identity/order")
+        if self.execution.result != sum(item.value for item in self.source_addends):
+            raise ValueError("triangular formula does not preserve the exact source sum")
+        if not isinstance(self.selection, TriangularPatternSelectionEvidence):
+            raise TypeError("triangular strategy requires pattern-selection evidence")
+        if self.selection.pattern_key != self.recognition.pattern_key:
+            raise ValueError("triangular selection does not match its recognition evidence")
+        if self.selection.selected_strategy_id != self.strategy_id:
+            raise ValueError("triangular selection names a different selected strategy")
+
+    @property
+    def result(self) -> int:
+        return self.execution.result
+
+
+SumStrategyCandidate: TypeAlias = SumStrategyPlan | TriangularFormulaStrategyPlan
+
+
+def recognize_triangular_sequence(
+    addends: tuple[SumAddend, ...],
+    profile: ArithmeticFluencyProfile,
+) -> TriangularSequenceRecognition | None:
+    """Recognize an exact 1..n permutation only when the profile permits retrieval."""
+    if not isinstance(addends, tuple):
+        raise TypeError("triangular recognition requires immutable source addends")
+    if any(not isinstance(item, SumAddend) for item in addends):
+        raise TypeError("triangular recognition accepts only SumAddend values")
+    if not isinstance(profile, ArithmeticFluencyProfile):
+        raise TypeError("triangular recognition requires an ArithmeticFluencyProfile")
+    sequence_length = len(addends)
+    if sequence_length < 3:
+        return None
+    expected_values = tuple(range(1, sequence_length + 1))
+    if tuple(sorted(item.value for item in addends)) != expected_values:
+        return None
+    pattern_key = ArithmeticPatternKey(
+        ArithmeticPatternKind.TRIANGULAR_SEQUENCE,
+        sequence_length,
+    )
+    fluency = profile.lookup_pattern(pattern_key)
+    if isinstance(fluency, ProceduralOnlyPattern):
+        return None
+    return TriangularSequenceRecognition(pattern_key, addends, fluency)
+
+
 class SumStrategyTruncationReason(StrEnum):
     ADDEND_LIMIT = "addend_limit"
     PAIR_PROBE_LIMIT = "pair_probe_limit"
@@ -330,13 +506,13 @@ class SumStrategyLimits:
 
 @dataclass(frozen=True, slots=True)
 class SumStrategyGenerationComplete:
-    candidates: tuple[SumStrategyPlan, ...]
+    candidates: tuple[SumStrategyCandidate, ...]
     pairs_examined: int
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple) or not self.candidates:
             raise ValueError("complete sum-strategy generation requires at least one candidate")
-        if any(not isinstance(item, SumStrategyPlan) for item in self.candidates):
+        if any(not isinstance(item, (SumStrategyPlan, TriangularFormulaStrategyPlan)) for item in self.candidates):
             raise TypeError("complete sum-strategy generation contains an invalid candidate")
         identities = tuple(item.strategy_id for item in self.candidates)
         if len(set(identities)) != len(identities):
@@ -347,14 +523,14 @@ class SumStrategyGenerationComplete:
 
 @dataclass(frozen=True, slots=True)
 class SumStrategyGenerationTruncated:
-    candidates: tuple[SumStrategyPlan, ...]
+    candidates: tuple[SumStrategyCandidate, ...]
     pairs_examined: int
     reasons: tuple[SumStrategyTruncationReason, ...]
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple):
             raise TypeError("truncated sum-strategy candidates must be immutable")
-        if any(not isinstance(item, SumStrategyPlan) for item in self.candidates):
+        if any(not isinstance(item, (SumStrategyPlan, TriangularFormulaStrategyPlan)) for item in self.candidates):
             raise TypeError("truncated sum-strategy generation contains an invalid candidate")
         identities = tuple(item.strategy_id for item in self.candidates)
         if len(set(identities)) != len(identities):
@@ -461,7 +637,7 @@ def generate_sum_strategies(
             PairRegroupingWitness(original_order, _blueprint_order(grouped_root), pair_ids),
         ))
 
-    candidates: list[SumStrategyPlan] = []
+    candidates: list[SumStrategyCandidate] = []
     candidate_budget_exhausted = False
     for blueprint, selection, reorganization in blueprints:
         for root in _expand_sum_blueprint(blueprint, profile):
@@ -478,6 +654,37 @@ def generate_sum_strategies(
             ))
         if candidate_budget_exhausted:
             break
+
+    recognition = recognize_triangular_sequence(addends, profile)
+    if recognition is not None:
+        if len(candidates) >= limits.max_candidates:
+            candidate_budget_exhausted = True
+        else:
+            sequence_length = len(addends)
+            strategy_id = (
+                f"triangular-formula:{sequence_length}:"
+                f"{tuple(identity.value for identity in identities)!r}"
+            )
+            execution = TriangularFormulaExecution(
+                sequence_length,
+                identities,
+                sequence_length + 1,
+                sequence_length * (sequence_length + 1),
+                sequence_length * (sequence_length + 1) // 2,
+            )
+            selection = TriangularPatternSelectionEvidence(
+                recognition.pattern_key,
+                len(candidates) + 1,
+                strategy_id,
+                not pair_budget_exhausted and not candidate_budget_exhausted,
+            )
+            candidates.append(TriangularFormulaStrategyPlan(
+                strategy_id,
+                addends,
+                recognition,
+                execution,
+                selection,
+            ))
 
     reasons: list[SumStrategyTruncationReason] = []
     if pair_budget_exhausted or pairs_examined < total_pairs:
