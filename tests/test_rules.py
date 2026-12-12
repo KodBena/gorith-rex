@@ -23,7 +23,10 @@ from gorith_rex.rules import (
     RewriteCatalogue,
 )
 from gorith_rex.rules.api import RuleCandidate, applications_for
-from gorith_rex.rules.provenance import ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint, UnlocalizableFootprint
+from gorith_rex.rules.provenance import (
+    BroadFootprint, ExpressionAddress, LocalizedCorrespondence, LocalizedFootprint,
+    UnlocalizableFootprint,
+)
 from gorith_rex.rules.witnesses import (
     FactorTranspositionWitness,
     UniformVectorOffsetDistributionWitness,
@@ -178,6 +181,33 @@ def test_unit_coefficient_extraction_retains_the_residual_dot_product() -> None:
     assert all(expression_value(candidate) == expression_value(original) for candidate in candidates)
 
 
+def test_ones_reduction_marks_the_complete_pairing_and_sum_as_one_change_class() -> None:
+    ones = Vector.from_values((1, 1, 1))
+    values = Vector.from_values((8, 11, 5))
+    expressions = (
+        DotProduct(values, ones),
+        DotProduct(ones, values),
+        Product(IntegerLiteral(2), DotProduct(values, ones)),
+    )
+
+    for expression in expressions:
+        applications = tuple(applications_for(
+            expression,
+            RewriteCatalogue((OnesVectorReductionRule(),)),
+        ))
+        assert len(applications) == 1
+        application = applications[0]
+        assert isinstance(application.footprint, BroadFootprint)
+        assert application.footprint.source == ExpressionAddress(())
+        assert application.footprint.result == ExpressionAddress(())
+        assert application.footprint.rationale.strip()
+        assert expression_value(application.before_expression) == expression_value(application.after_expression)
+        if isinstance(expression, Product):
+            assert application.path == (1,)
+        else:
+            assert application.path == ()
+
+
 def test_ones_reduction_is_an_explicit_rule() -> None:
     original = DotProduct(Vector.from_values((8, 11, 5)), Vector.from_values((1, 1, 1)))
     candidates = rewrites(original, OnesVectorReductionRule())
@@ -259,6 +289,12 @@ def test_ones_reduction_preserves_shifted_vector_syntax() -> None:
     assert isinstance(reduced[0], VectorSum)
     assert reduced[0].vector == shifted
     assert expression_value(reduced[0]) == 21
+    application = tuple(applications_for(
+        original, RewriteCatalogue((OnesVectorReductionRule(),)),
+    ))[0]
+    assert isinstance(application.footprint, BroadFootprint)
+    assert application.footprint.source == ExpressionAddress(())
+    assert application.footprint.result == ExpressionAddress(())
 
 
 def test_block_split_composes_with_an_existing_vector_offset() -> None:

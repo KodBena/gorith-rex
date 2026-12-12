@@ -5,10 +5,15 @@ from dataclasses import dataclass
 
 from ..domain import DotProduct, Expression, VectorSum
 from .api import RuleCandidate
-from .provenance import (
-    LocalizedCorrespondence, LocalizedFootprint, LocalizedRemoval, VectorAxisAddress, VectorRole,
-)
+from .provenance import BroadFootprint, whole_envelope_footprint
 from .witnesses import OnesVectorReductionWitness, VectorSide
+
+
+def _ones_reduction_footprint() -> BroadFootprint:
+    """Treat the complete pairing and resulting vector sum as one changed class."""
+    return whole_envelope_footprint(
+        "The complete bilinear pairing is reduced to one vector sum; every component participates in this single change."
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,14 +34,7 @@ class OnesVectorReductionRule:
                 replacement,
                 "A dot product with an all-ones right vector is the sum of the left vector.",
                 OnesVectorReductionWitness(VectorSide.RIGHT, axes),
-                footprint=LocalizedFootprint(tuple(
-                    region
-                    for axis in axes
-                    for region in (
-                        LocalizedCorrespondence((VectorAxisAddress((), VectorRole.LEFT, axis),), (VectorAxisAddress((), VectorRole.VECTOR, axis),)),
-                        LocalizedRemoval(VectorAxisAddress((), VectorRole.RIGHT, axis)),
-                    )
-                )),
+                footprint=_ones_reduction_footprint(),
             ),)
         if all(value == 1 for value in expression.left.values):
             replacement = VectorSum(expression.right.select(axes))
@@ -44,13 +42,6 @@ class OnesVectorReductionRule:
                 replacement,
                 "A dot product with an all-ones left vector is the sum of the right vector.",
                 OnesVectorReductionWitness(VectorSide.LEFT, axes),
-                footprint=LocalizedFootprint(tuple(
-                    region
-                    for axis in axes
-                    for region in (
-                        LocalizedCorrespondence((VectorAxisAddress((), VectorRole.RIGHT, axis),), (VectorAxisAddress((), VectorRole.VECTOR, axis),)),
-                        LocalizedRemoval(VectorAxisAddress((), VectorRole.LEFT, axis)),
-                    )
-                )),
+                footprint=_ones_reduction_footprint(),
             ),)
         return ()
