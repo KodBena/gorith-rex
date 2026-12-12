@@ -473,8 +473,8 @@ def _multiplication_working_memory_footprint(
 
 def _validate_strategy_cost_model(cost_model: ArithmeticStrategyCostModel) -> None:
     required = (
-        "retrieval_cost", "procedure_execution_cost", "recognition_cost",
-        "selection_cost", "reorganization_cost", "working_memory_cost",
+        "retrieval_cost", "procedure_execution_cost", "formula_execution_cost",
+        "recognition_cost", "selection_cost", "reorganization_cost", "working_memory_cost",
     )
     if not isinstance(cost_model.identity, str) or not cost_model.identity.strip():
         raise ValueError("arithmetic strategy cost model identity must not be empty")
