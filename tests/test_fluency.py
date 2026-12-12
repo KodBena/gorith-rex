@@ -8,6 +8,8 @@ import pytest
 from gorith_rex.fluency import (
     ArithmeticFactKey,
     ArithmeticFactKind,
+    ArithmeticPatternKey,
+    ArithmeticPatternKind,
     ArithmeticFluencyProfile,
     ArithmeticFluencyProfileId,
     ArithmeticFluencyProfileVersion,
@@ -20,7 +22,9 @@ from gorith_rex.fluency import (
     FactFluencyEstimate,
     LatencyInterval,
     MeasuredFactFluency,
+    MeasuredPatternFluency,
     ProceduralOnlyFact,
+    ProceduralOnlyPattern,
     ProceduralOnlyFactFallbackPolicy,
     ProceduralOnlyPatternFallbackPolicy,
     PatternFallbackReason,
