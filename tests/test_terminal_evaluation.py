@@ -454,7 +454,7 @@ def test_dot_product_keeps_axis_factor_pairing_and_uses_only_primitive_evidence(
     assert terminal.value == 43
     assert terminal.primitive_operations == ()
     assert terminal.breakdown.legacy_primitive_operations == Cost.parse(0)
-    assert terminal.profile_id == "synthetic-profile"
+    assert terminal.profile_id == ArithmeticFluencyProfileId("synthetic-profile")
 
 
 def test_user_authored_rule_catalogue_is_composed_but_not_merged_with_rewrite_rules() -> None:
