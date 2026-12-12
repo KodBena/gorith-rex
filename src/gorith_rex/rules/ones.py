@@ -5,8 +5,15 @@ from dataclasses import dataclass
 
 from ..domain import DotProduct, Expression, VectorSum
 from .api import RuleCandidate
-from .provenance import whole_envelope_footprint
+from .provenance import BroadFootprint, whole_envelope_footprint
 from .witnesses import OnesVectorReductionWitness, VectorSide
+
+
+def _ones_reduction_footprint() -> BroadFootprint:
+    """Treat the complete pairing and resulting vector sum as one changed class."""
+    return whole_envelope_footprint(
+        "The complete bilinear pairing is reduced to one vector sum; every component participates in this single change."
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,9 +34,7 @@ class OnesVectorReductionRule:
                 replacement,
                 "A dot product with an all-ones right vector is the sum of the left vector.",
                 OnesVectorReductionWitness(VectorSide.RIGHT, axes),
-                footprint=whole_envelope_footprint(
-                "The complete bilinear pairing is reduced to one vector sum; every component participates in this single change."
-            ),
+                footprint=_ones_reduction_footprint(),
             ),)
         if all(value == 1 for value in expression.left.values):
             replacement = VectorSum(expression.right.select(axes))
@@ -37,8 +42,6 @@ class OnesVectorReductionRule:
                 replacement,
                 "A dot product with an all-ones left vector is the sum of the right vector.",
                 OnesVectorReductionWitness(VectorSide.LEFT, axes),
-                footprint=whole_envelope_footprint(
-                "The complete bilinear pairing is reduced to one vector sum; every component participates in this single change."
-            ),
+                footprint=_ones_reduction_footprint(),
             ),)
         return ()
