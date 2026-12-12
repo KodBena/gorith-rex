@@ -9,6 +9,8 @@ from gorith_rex import (
     ArithmeticFactKey,
     ArithmeticFactKind,
     ArithmeticFluencyProfile,
+    ArithmeticPatternKey,
+    ArithmeticPatternKind,
     ArithmeticFluencyProfileId,
     ArithmeticFluencyProfileVersion,
     ArithmeticPersonId,
@@ -18,10 +20,12 @@ from gorith_rex import (
     DirectAdditionRetrieval,
     DirectMultiplicationRetrieval,
     EstimatedFactFallbackPolicy,
+    EstimatedPatternFallbackPolicy,
     FactFallbackReason,
     FactFluencyEstimate,
     LatencyInterval,
     MeasuredFactFluency,
+    MeasuredPatternFluency,
     MultiplicationGenerationTruncated,
     MultiplicationStrategyLimits,
     NearDoubleAdditionExecution,
@@ -41,12 +45,16 @@ from gorith_rex import (
     SumStrategyLimits,
     SumStrategyRankingComplete,
     SumStrategyRankingIncomplete,
+    TriangularFormulaExecution,
+    TriangularFormulaStrategyPlan,
+    TriangularSequenceRecognition,
     WorkingMemoryFootprint,
     addition_method_candidates,
     generate_multiplication_procedures,
     generate_sum_strategies,
     price_multiplication_procedures,
     price_sum_strategies,
+    recognize_triangular_sequence,
 )
 from gorith_rex.multiplication_procedures import NoPatternRecognition
 from gorith_rex.sum_strategies import (
@@ -95,6 +103,98 @@ def profile(
         (),
         ProceduralOnlyPatternFallbackPolicy(PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
     )
+
+
+
+def triangular_profile(sequence_length: int) -> ArithmeticFluencyProfile:
+    selected = profile()
+    key = ArithmeticPatternKey(ArithmeticPatternKind.TRIANGULAR_SEQUENCE, sequence_length)
+    measured = MeasuredPatternFluency(key, estimate(), 20, "test-pattern-calibration-v1")
+    return replace(selected, patterns=(measured,))
+
+
+def test_triangular_recognition_requires_an_exact_permutation_and_profile_support() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("third"), 3),
+        SumAddend(SumAddendIdentity("first"), 1),
+        SumAddend(SumAddendIdentity("second"), 2),
+    )
+
+    recognition = recognize_triangular_sequence(addends, triangular_profile(3))
+
+    assert isinstance(recognition, TriangularSequenceRecognition)
+    assert recognition.source_order == tuple(item.identity for item in addends)
+    assert isinstance(recognition.fluency, MeasuredPatternFluency)
+    assert recognition.fluency.sample_count == 20
+    assert recognize_triangular_sequence(addends, profile()) is None
+    assert recognize_triangular_sequence(
+        (
+            SumAddend(SumAddendIdentity("one"), 1),
+            SumAddend(SumAddendIdentity("two"), 2),
+            SumAddend(SumAddendIdentity("four"), 4),
+        ),
+        triangular_profile(3),
+    ) is None
+
+
+def test_triangular_formula_candidate_preserves_permuted_sources_and_bounds() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("third"), 3),
+        SumAddend(SumAddendIdentity("first"), 1),
+        SumAddend(SumAddendIdentity("second"), 2),
+    )
+
+    generation = generate_sum_strategies(addends, triangular_profile(3))
+    assert isinstance(generation, SumStrategyGenerationComplete)
+    formula = next(
+        item for item in generation.candidates
+        if isinstance(item, TriangularFormulaStrategyPlan)
+    )
+
+    assert formula.result == 6
+    assert formula.execution == TriangularFormulaExecution(
+        3,
+        tuple(item.identity for item in addends),
+        4,
+        12,
+        6,
+    )
+    assert formula.recognition.source_addends == addends
+    assert formula.selection.candidate_count == len(generation.candidates)
+    assert formula.selection.candidate_generation_complete
+
+    bounded = generate_sum_strategies(
+        addends,
+        triangular_profile(3),
+        SumStrategyLimits(max_candidates=1),
+    )
+    assert isinstance(bounded, SumStrategyGenerationTruncated)
+    bounded_formula = next(
+        item for item in bounded.candidates
+        if isinstance(item, TriangularFormulaStrategyPlan)
+    )
+    assert bounded_formula.selection.candidate_generation_complete is False
+
+
+def test_triangular_formula_pricing_separates_recognition_and_execution() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("one"), 1),
+        SumAddend(SumAddendIdentity("two"), 2),
+        SumAddend(SumAddendIdentity("three"), 3),
+    )
+    generation = generate_sum_strategies(addends, triangular_profile(3))
+    ranked = price_sum_strategies(generation, DeterministicStrategyCosts())
+    formula = next(
+        item for item in ranked.ranked
+        if isinstance(item.strategy, TriangularFormulaStrategyPlan)
+    )
+
+    assert formula.breakdown.retrieval.amount == 0
+    assert formula.breakdown.procedure_execution.amount == 3
+    assert formula.breakdown.recognition.amount == 2
+    assert formula.breakdown.selection.amount == 1
+    assert formula.breakdown.reorganization.amount == 0
+    assert formula.breakdown.working_memory.amount == 1
 
 
 def test_addition_candidates_separate_direct_retrieval_from_column_procedure() -> None:
@@ -334,6 +434,9 @@ class DeterministicStrategyCosts:
         procedural_only_facts: tuple[object, ...],
     ) -> Cost:
         return Cost.parse(len(column_traces) + len(procedural_only_facts))
+
+    def formula_execution_cost(self, execution: TriangularFormulaExecution) -> Cost:
+        return Cost.parse(execution.sequence_length)
 
     def recognition_cost(self, evidence: tuple[object, ...]) -> Cost:
         return Cost.parse(2 * len(evidence))
