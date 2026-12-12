@@ -42,6 +42,8 @@ from .fluency import (
     ArithmeticFactKey,
     ArithmeticFactKind,
     ArithmeticFluencyProfile,
+    ArithmeticFluencyProfileId,
+    ArithmeticFluencyProfileVersion,
     ArithmeticPersonId,
 )
 from .multiplication_procedures import (
@@ -262,8 +264,8 @@ class ProcedureAwareTerminalEvaluation:
     expression: Expression
     evaluation_plan: EvaluationPlan
     profile_person_id: ArithmeticPersonId
-    profile_id: str
-    profile_version: int
+    profile_id: ArithmeticFluencyProfileId
+    profile_version: ArithmeticFluencyProfileVersion
     base_cost_model_identity: str
     strategy_cost_model_identity: str
     decisions: tuple[TerminalEvaluationDecision, ...]
@@ -278,10 +280,10 @@ class ProcedureAwareTerminalEvaluation:
             raise ValueError("terminal evaluation plan must describe the exact terminal expression")
         if not isinstance(self.profile_person_id, ArithmeticPersonId):
             raise TypeError("terminal evaluation must retain the exact profile person identity")
-        if not isinstance(self.profile_id, str) or not self.profile_id.strip():
-            raise ValueError("terminal evaluation must retain the profile identity")
-        if type(self.profile_version) is not int or self.profile_version < 1:
-            raise ValueError("terminal evaluation must retain a positive profile version")
+        if not isinstance(self.profile_id, ArithmeticFluencyProfileId):
+            raise TypeError("terminal evaluation must retain the typed profile identity")
+        if not isinstance(self.profile_version, ArithmeticFluencyProfileVersion):
+            raise TypeError("terminal evaluation must retain the typed profile version")
         if not isinstance(self.base_cost_model_identity, str) or not self.base_cost_model_identity.strip():
             raise ValueError("terminal evaluation must retain the base cost-model identity")
         if not isinstance(self.strategy_cost_model_identity, str) or not self.strategy_cost_model_identity.strip():
@@ -488,8 +490,8 @@ def _evaluate_terminal_expression(
         expression=expression,
         evaluation_plan=evaluation_plan,
         profile_person_id=model.profile.person_id,
-        profile_id=model.profile.profile_id.value,
-        profile_version=model.profile.version.value,
+        profile_id=model.profile.profile_id,
+        profile_version=model.profile.version,
         base_cost_model_identity=model.base_cost_model.identity,
         strategy_cost_model_identity=model.strategy_cost_model.identity,
         decisions=tuple(accumulator.decisions),

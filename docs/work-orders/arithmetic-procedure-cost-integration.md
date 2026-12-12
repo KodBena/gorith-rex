@@ -24,9 +24,17 @@ Expression-order tree: (a + b) + c
     11 + 4 -> 15
 
 Regrouped tree: (a + c) + b
-    6 + 4  -> 10   [no carry]
+    6 + 4  -> 10   [units total 10, result digit 0, outgoing carry 1]
     10 + 5 -> 15
 ~~~
+
+**Trace precision:** the earlier "no carry" annotation for 6+4 was incorrect.
+A conventional decimal `ColumnAdditionTrace` carries 1 from the units column
+when adding 6+4; its output digit is 0. The first operations therefore both
+carry, but their exact column totals and result digits differ (11/1 versus
+10/0), and the (6,4) pair additionally admits complement-to-ten recognition.
+A future make-ten procedure must have its own typed witness; it must not be
+misrepresented as a conventional column trace.
 
 The two candidate evaluation trees contain different binary operations. A human-cost model must price the exact operands and procedure at every internal node. It must not assign one cost to the unordered operand set {6,5,4}, count only two plus signs, or assume reassociation preserves cost.
 

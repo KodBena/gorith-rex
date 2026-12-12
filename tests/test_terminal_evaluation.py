@@ -161,6 +161,10 @@ class SyntheticStrategyCosts(ArithmeticStrategyCostModel):
             sum(
                 len(trace.columns)
                 + 5 * sum(column.outgoing_carry for column in trace.columns)
+                + sum(
+                    column.left_digit + 2 * column.right_digit
+                    for column in trace.columns
+                )
                 for trace in column_traces
             )
             + len(procedural_only_facts)
@@ -287,8 +291,8 @@ def test_37_plus_58_retains_retrieval_and_exact_verified_carry_trace() -> None:
     assert trace.replay() == 95
     assert terminal.value == 95
     assert terminal.profile_person_id == ArithmeticPersonId("synthetic-person")
-    assert terminal.profile_id == "synthetic-profile"
-    assert terminal.profile_version == 3
+    assert terminal.profile_id == ArithmeticFluencyProfileId("synthetic-profile")
+    assert terminal.profile_version == ArithmeticFluencyProfileVersion(3)
     assert terminal.cost == terminal.breakdown.total
     assert terminal.breakdown.legacy_primitive_operations == Cost.parse(0)
 
@@ -371,8 +375,17 @@ def test_sum_6_5_4_prices_distinct_replayable_evaluation_trees() -> None:
         if isinstance(node.method, ColumnAdditionExecution)
         and (node.method.left_operand, node.method.right_operand) == (6, 4)
     )
-    assert first_left_trace.columns[0].outgoing_carry == 1
-    assert first_grouped_trace.columns[0].outgoing_carry == 0
+    assert (
+        first_left_trace.columns[0].column_total,
+        first_left_trace.columns[0].result_digit,
+        first_left_trace.columns[0].outgoing_carry,
+    ) == (11, 1, 1)
+    assert (
+        first_grouped_trace.columns[0].column_total,
+        first_grouped_trace.columns[0].result_digit,
+        first_grouped_trace.columns[0].outgoing_carry,
+    ) == (10, 0, 1)
+    assert left_cost.procedure_execution != regrouped_cost.procedure_execution
     assert left_fold.result == regrouped.result == terminal.value == 15
     assert left_cost.total != regrouped_cost.total
 
@@ -486,6 +499,7 @@ def test_user_authored_rule_catalogue_is_composed_but_not_merged_with_rewrite_ru
 
     assert declarative.candidate.witness.replay() == 56
     assert declarative.breakdown.procedure_execution == Cost.parse(3)
+    assert declarative.breakdown.working_memory == Cost.parse(1)
     assert declarative.breakdown.retrieval == Cost.parse(0)
     assert catalogue.rules == (rule,)
     assert default_catalogue().rules != catalogue.rules
@@ -520,8 +534,8 @@ def test_optimizer_preserves_terminal_evidence_and_dijkstra_best_first_different
 
     assert dijkstra.plan.terminal_evaluation is not None
     assert best_first.plan.terminal_evaluation is not None
-    assert dijkstra.plan.terminal_evaluation.profile_version == 3
-    assert best_first.plan.terminal_evaluation.profile_id == "synthetic-profile"
+    assert dijkstra.plan.terminal_evaluation.profile_version == ArithmeticFluencyProfileVersion(3)
+    assert best_first.plan.terminal_evaluation.profile_id == ArithmeticFluencyProfileId("synthetic-profile")
     assert dijkstra.plan.total_cost == best_first.plan.total_cost
     assert dijkstra.plan.terminal_evaluation.value == best_first.plan.terminal_evaluation.value
     assert dijkstra.search_complete and best_first.search_complete

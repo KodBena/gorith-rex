@@ -9,6 +9,7 @@ from .addition_procedures import (
     DirectAdditionRetrieval, NearDoubleAdditionExecution, RetrievableFactFluency,
 )
 from .costs import Cost
+from .domain import Difference, ExactQuotient, Expression, IntegerLiteral, Product, Sum
 from .strategy_catalogue import (
     ArithmeticProcedureExecutionWitness,
     ArithmeticStrategyCandidate,
@@ -576,9 +577,52 @@ def _peak_live_sum_intermediates(
 def _procedure_working_memory_footprint(
     witness: ArithmeticProcedureExecutionWitness,
 ) -> WorkingMemoryFootprint:
-    intermediate_count = max(0, len(witness.operations) - 1)
-    peak_live = 0 if intermediate_count == 0 else min(intermediate_count, 2)
-    return WorkingMemoryFootprint(intermediate_count, peak_live)
+    """Derive intermediate count and peak liveness from the exact procedure tree."""
+    return WorkingMemoryFootprint(
+        distinct_intermediate_count=max(0, len(witness.operations) - 1),
+        peak_live_intermediate_count=_peak_live_procedure_values(
+            witness.expression, is_root=True,
+        ),
+    )
+
+
+def _peak_live_procedure_values(
+    expression: Expression,
+    *,
+    is_root: bool,
+) -> int:
+    """Evaluate the procedure tree left-to-right and count retained subresults."""
+    if isinstance(expression, IntegerLiteral):
+        return 0
+    if isinstance(expression, Sum):
+        accumulator_is_intermediate = not isinstance(expression.terms[0], IntegerLiteral)
+        peak = _peak_live_procedure_values(expression.terms[0], is_root=False)
+        for index, term in enumerate(expression.terms[1:], start=1):
+            term_peak = _peak_live_procedure_values(term, is_root=False)
+            peak = max(peak, int(accumulator_is_intermediate) + term_peak)
+            is_last_operation = index == len(expression.terms) - 1
+            accumulator_is_intermediate = not is_last_operation or not is_root
+        return max(peak, int(not is_root))
+    if isinstance(expression, Difference):
+        left = expression.minuend
+        right = expression.subtrahend
+    elif isinstance(expression, Product):
+        left = expression.left
+        right = expression.right
+    elif isinstance(expression, ExactQuotient):
+        left = expression.numerator
+        right = expression.denominator
+    else:
+        raise TypeError(
+            f"unsupported expression in arithmetic procedure witness: {type(expression).__name__}"
+        )
+    left_peak = _peak_live_procedure_values(left, is_root=False)
+    right_peak = _peak_live_procedure_values(right, is_root=False)
+    left_result_live = int(not isinstance(left, IntegerLiteral))
+    return max(left_peak, left_result_live + right_peak, int(not is_root))
+    raise TypeError(
+        f"unsupported expression in arithmetic procedure witness: {type(expression).__name__}"
+    )
 
 
 def _multiplication_working_memory_footprint(

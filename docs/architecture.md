@@ -382,8 +382,8 @@ explicit fallback operations also retain that model's primitive prices.
 Existing `CostModel` implementations used directly are unchanged.
 
 The terminal result is `ProcedureAwareTerminalEvaluation`. It retains the
-exact terminal `Expression` and `EvaluationPlan`, typed person identity,
-fluency profile ID and version, both cost-model identities, exact denotation,
+exact terminal `Expression` and `EvaluationPlan`, typed person identity and the existing typed fluency profile ID/version,
+both cost-model identities, exact denotation,
 the complete cost breakdown, and typed decisions. Each `TerminalOperationPricing` records its
 `OperationSite`, exact operands/result, all priced alternatives, the selected
 least-cost typed procedure/tree, and the complete or truncated candidate
@@ -701,9 +701,9 @@ Associativity of integer addition or multiplication is a mathematical equivalenc
 For example, the source terms 6, 5, and 4 can be evaluated as either:
 
 - `(6 + 5) + 4`: the first operation produces 11 and has a units-column carry;
-- `(6 + 4) + 5`: the first operation produces 10 without a carry.
+- `(6 + 4) + 5`: the first operation produces 10; a conventional column trace has units total 10, result digit 0, and outgoing carry 1.
 
-Both trees produce 15, but they expose different intermediate facts and procedure traces. The cost model must price every internal operation from that node's exact operands and profile evidence, then separately account for the selected pattern's recognition, selection, and reorganization where applicable. A list-level cost based only on the operand multiset, number of operators, or final value would erase this distinction and is not an admissible representation of human arithmetic effort.
+Both trees produce 15, but they expose different intermediate facts and procedure traces. The conventional 6+4 column operation does carry into the tens column; the complement-to-ten recognition is separate evidence, not a reason to falsify that trace. The cost model must price every internal operation from that node's exact operands and profile evidence, then separately account for the selected pattern's recognition, selection, and reorganization where applicable. A list-level cost based only on the operand multiset, number of operators, or final value would erase this distinction and is not an admissible representation of human arithmetic effort.
 
 The new `SumStrategyPlan` therefore preserves original addend identities at leaves and exact binary addition methods at internal nodes. The current bounded generator explores expression-order left fold and one recognized source-pair grouping (complement-to-ten, double, or near-double); it does not claim exhaustive enumeration of all association trees or multi-pair partitions. Multiplication over a factor sequence requires the analogous source-identified product tree before reassociation can be priced honestly. Dot-product products must continue to be paired by stable `AxisId`; accumulation alternatives must preserve those source pairings.
 
