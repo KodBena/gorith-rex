@@ -585,7 +585,7 @@ def _price_expression(
         _price_dot_product(expression, path, model, total)
         return
     if isinstance(expression, VectorSum):
-        operations = _vector_sum_operations(expression, path)
+        operations = expression_operations(expression, path)
         if operations:
             _record_fallback(
                 path, TerminalFallbackReason.COMPOSITE_VECTOR_SUM, operations, (), model, total,
@@ -866,36 +866,6 @@ def _record_fallback(
     for operation in operations:
         total.add_primitive(operation, model.base_cost_model)
     total.decisions.append(TerminalPrimitiveFallback(path, reason, operations, generations))
-
-
-def _vector_sum_operations(
-    expression: VectorSum,
-    path: tuple[int, ...],
-) -> tuple[PrimitiveOperation, ...]:
-    operations: list[PrimitiveOperation] = []
-    accumulator: int | None = None
-    for component in expression.vector.components:
-        value = component.value
-        if isinstance(expression.vector, ShiftedVector) and expression.vector.offset != 0:
-            base_value = expression.vector.base.value_at(component.axis)
-            operations.append(PrimitiveOperation(
-                PrimitiveKind.ADDITION,
-                (base_value, expression.vector.offset),
-                value,
-                OperationSite(path, component.axis, VectorOperandSide.VECTOR),
-            ))
-        if accumulator is None:
-            accumulator = value
-        else:
-            result = accumulator + value
-            operations.append(PrimitiveOperation(
-                PrimitiveKind.ADDITION,
-                (accumulator, value),
-                result,
-                OperationSite(path, component.axis, VectorOperandSide.VECTOR),
-            ))
-            accumulator = result
-    return tuple(operations)
 
 
 def _alternative_cost(alternative: TerminalProcedureAlternative) -> Cost:
