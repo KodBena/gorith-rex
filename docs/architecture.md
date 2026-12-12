@@ -288,13 +288,20 @@ generation was complete. No strategy cost coefficients are guessed or added to
 the provisional rewrite `CostProfile`.
 
 The current procedure set is an explicit initial catalogue, not a claim that
-people use one universal method. Triangular-sequence recognition, compensation,
-place-value transformations, larger/multi-pair associations, strategy
-self-report calibration, and latent strategy inference remain additional
-obligations. Until suitable observations and a separate inference contract
-exist, time / accuracy observations are not converted into asserted strategy
-labels. These costs remain outside the rewrite optimizer's expression-only
-frontier; non-local search remains refused.
+people use one universal method. An additional triangular-formula candidate is
+available only when the source addends are an exact permutation of 1..n and
+the immutable person profile permits measured or estimated recognition of
+that sequence length. Its recognition witness preserves source identities and
+order; the formula-execution witness is separately priced from recognition.
+A procedural-only pattern fallback does not invent recognition fluency and
+therefore suppresses this candidate.
+
+Compensation, place-value transformations, larger/multi-pair associations,
+strategy self-report calibration, and latent strategy inference remain
+additional obligations. Until suitable observations and a separate inference
+contract exist, time / accuracy observations are not converted into asserted
+strategy labels. These costs remain outside the rewrite optimizer's
+expression-only frontier; non-local search remains refused.
 
 ## The teacher objective and the cost components it requires
 
