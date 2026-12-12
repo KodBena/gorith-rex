@@ -548,9 +548,10 @@ def _sum_strategy_identity(
     root: SumEvaluationNode,
     reorganization: SumReorganizationWitness,
 ) -> str:
-    methods = ",".join(node.method.kind.value for node in _sum_addition_nodes(root))
+    """Identify a candidate by its source-aware tree, not only its method labels."""
+    tree_identity = _sum_tree_identity(root)
     if isinstance(reorganization, OriginalOrderEvaluation):
-        return f"expression-order:{methods}"
+        return f"expression-order:{tree_identity}"
     pair = reorganization.selected_pair
     pattern = "grouped-pair"
     pair_node = next(
@@ -563,7 +564,24 @@ def _sum_strategy_identity(
         pattern = SumPatternKind.DOUBLE.value
     elif isinstance(pair_node.recognition, NearDoubleRecognition):
         pattern = SumPatternKind.NEAR_DOUBLE.value
-    return f"{pattern}:{pair[0].value}+{pair[1].value}:{methods}"
+    return (
+        f"{pattern}:{pair[0].value!r}+{pair[1].value!r}:"
+        f"{tree_identity}"
+    )
+
+
+def _sum_tree_identity(node: SumEvaluationNode) -> str:
+    """Render a collision-free structural identity from typed source evidence."""
+    if isinstance(node, SumAddendLeaf):
+        return f"leaf({node.addend.identity.value!r})"
+    recognition = type(node.recognition).__name__
+    method = node.method.kind.value
+    operands = f"{node.method.left_operand},{node.method.right_operand}"
+    return (
+        f"node[{recognition}|{method}|{operands}]("
+        f"{_sum_tree_identity(node.left)},"
+        f"{_sum_tree_identity(node.right)})"
+    )
 
 
 def _evaluation_order(

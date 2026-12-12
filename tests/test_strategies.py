@@ -119,11 +119,22 @@ def test_near_double_is_a_composition_of_two_exact_addition_methods() -> None:
     ))
     candidates = addition_method_candidates(6, 7, selected, include_near_double=True)
 
-    near_doubles = [item for item in candidates if isinstance(item, NearDoubleAdditionExecution)]
-    assert len(near_doubles) == 1
-    assert near_doubles[0].doubling.result == 12
-    assert near_doubles[0].increment.result == 13
-    assert near_doubles[0].result == 13
+    near_doubles = [
+        item for item in candidates if isinstance(item, NearDoubleAdditionExecution)
+    ]
+    assert len(near_doubles) == 4  # direct/column choices for each of the two steps
+    assert {
+        (type(item.doubling).__name__, type(item.increment).__name__)
+        for item in near_doubles
+    } == {
+        ("DirectAdditionRetrieval", "DirectAdditionRetrieval"),
+        ("DirectAdditionRetrieval", "ColumnAdditionExecution"),
+        ("ColumnAdditionExecution", "DirectAdditionRetrieval"),
+        ("ColumnAdditionExecution", "ColumnAdditionExecution"),
+    }
+    assert all(item.doubling.result == 12 for item in near_doubles)
+    assert all(item.increment.result == 13 for item in near_doubles)
+    assert all(item.result == 13 for item in near_doubles)
 
 
 def test_multiplication_candidates_include_direct_and_two_derived_fact_routes() -> None:
