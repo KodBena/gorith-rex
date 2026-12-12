@@ -1,6 +1,8 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: proposed; begin after PR #19 is merged to main  
+Status: active implementation work order  
+Implementation branch: `feat/20-terminal-arithmetic-cost-composition`  
+Base: `ce054f89c1e7b27d8af9e4d2308226470b69155a` (gorith-rex main after PR #19 merge)  
 Umbrella: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
 Gorith measurement: [gorith PR #15](https://github.com/KodBena/gorith/pull/15)  
 Gorith SPA acquisition: [gorith#16](https://github.com/KodBena/gorith/issues/16)  
