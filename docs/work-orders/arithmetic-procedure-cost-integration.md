@@ -224,7 +224,7 @@ Acceptance criteria:
 
 ### Stage 2 — implement and broaden the declarative rule catalogue and reduction trees
 
-**Active work package: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22).** This stage is intentionally broad; keep one implementation branch and make progress in independently reviewable, type-checking/tested slices. Read the [Stage 0–1 handoff on issue #20](https://github.com/KodBena/gorith-rex/issues/20#issuecomment-7662099912) before implementation.
+**Active work package: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22).** This stage is intentionally broad; keep one implementation branch and make progress in independently reviewable, type-checking/tested slices. Read both [issue #20's original body](https://github.com/KodBena/gorith-rex/issues/20) (the DSL motivation and submitted technique corpus) and its [final Stage 0–1 handoff comment](https://github.com/KodBena/gorith-rex/issues/20#issuecomment-7662099912) (what was implemented, review hardening, and next-stage sequencing). They are context, not the active assignment.
 
 Proceed in this order:
 
