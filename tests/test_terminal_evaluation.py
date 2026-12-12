@@ -159,7 +159,7 @@ class SyntheticStrategyCosts(ArithmeticStrategyCostModel):
         return Cost.parse(
             sum(
                 len(trace.columns)
-                + 3 * sum(column.outgoing_carry for column in trace.columns)
+                + 5 * sum(column.outgoing_carry for column in trace.columns)
                 for trace in column_traces
             )
             + len(procedural_only_facts)
