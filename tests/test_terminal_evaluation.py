@@ -59,6 +59,7 @@ from gorith_rex import (
     Sum,
     SumAdditionNode,
     SumAddendLeaf,
+    SumAddendIdentity,
     SumStrategyPlan,
     SumEvaluationNode,
     TriangularFormulaExecution,
@@ -232,6 +233,7 @@ def _walk_sum(root: SumEvaluationNode) -> Iterator[SumAdditionNode]:
 def _sum_plan_for(
     operation: TerminalOperationPricing,
     reorganization: type[OriginalOrderEvaluation] | type[PairRegroupingWitness],
+    selected_pair: tuple[SumAddendIdentity, SumAddendIdentity] | None = None,
 ) -> tuple[SumStrategyPlan, ArithmeticStrategyCostBreakdown]:
     ranked = tuple(
         (item.strategy, item.breakdown)
@@ -239,6 +241,13 @@ def _sum_plan_for(
         if isinstance(item, CostedSumStrategy)
         and isinstance(item.strategy, SumStrategyPlan)
         and isinstance(item.strategy.reorganization, reorganization)
+        and (
+            selected_pair is None
+            or (
+                isinstance(item.strategy.reorganization, PairRegroupingWitness)
+                and item.strategy.reorganization.selected_pair == selected_pair
+            )
+        )
     )
     assert ranked
     strategy, breakdown = ranked[0]
@@ -335,7 +344,14 @@ def test_sum_6_5_4_prices_distinct_replayable_evaluation_trees() -> None:
     operation = _only_operation(terminal)
 
     left_fold, left_cost = _sum_plan_for(operation, OriginalOrderEvaluation)
-    regrouped, regrouped_cost = _sum_plan_for(operation, PairRegroupingWitness)
+    regrouped, regrouped_cost = _sum_plan_for(
+        operation,
+        PairRegroupingWitness,
+        (
+            SumAddendIdentity("expression:root:addition:term:0"),
+            SumAddendIdentity("expression:root:addition:term:2"),
+        ),
+    )
     left_nodes = tuple(_walk_sum(left_fold.root))
     grouped_nodes = tuple(_walk_sum(regrouped.root))
 
