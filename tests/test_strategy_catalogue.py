@@ -234,7 +234,6 @@ def test_execution_witness_cannot_be_cross_wired_to_another_source_pattern() -> 
         result=ArithmeticTemplateConstant(56),
     )
     with pytest.raises(ValueError, match="expression differs from its exact rule template"):
-        from dataclasses import replace
         replace(witness, rule=incompatible_rule)
 
 
