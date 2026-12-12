@@ -183,7 +183,9 @@ the duration of one search. `rewrite_cost` receives the complete
 `RewriteApplication`, including its typed witness. `primitive_cost` receives a
 `PrimitiveOperation` with operation kind, exact operands and result, plus an
 `OperationSite` containing expression path, optional `AxisId`, and optional
-vector side.
+vector side. The shared `expression_operations` function owns construction of
+the primitive-operation trace and its structural sites; legacy
+`expression_cost` prices that trace rather than reconstructing it independently.
 
 A dot product is interpreted as per-axis multiplications followed by additions
 in retained axis order. Shifted-vector component construction is exposed as a
@@ -246,6 +248,77 @@ make memory- or derivation-history-dependent costs admissible to the rewrite
 search: `NON_LOCAL` models remain refused until the state, dominance, and
 pruning contracts below support them.
 
+## User-authored arithmetic strategy contract
+
+Scalar arithmetic procedures are a separate rule domain from mathematical
+expression rewrites. The immutable `ArithmeticStrategyCatalogue` is composed
+over Rex's existing exact `Expression` algebra and `expression_value`
+interpreter, but is never registered in `RewriteCatalogue` or the rewrite
+search frontier. Its rules describe a human-executable procedure for one
+binary addition or multiplication; rewrite rules continue to describe
+value-preserving transformations of vector/dot-product expressions.
+
+A rule declaration contains:
+
+- `ArithmeticStrategyRuleId` and positive `ArithmeticStrategyRuleVersion`;
+  a repertoire reference names the exact pair, and a catalogue cannot contain
+  two versions of one identity at once;
+- a closed binary `ArithmeticSourcePattern` with two distinct named operand
+  bindings;
+- a total, typed guard expression over those bindings (integer-domain,
+  parity, exact-divisibility, and conjunction forms);
+- a closed `ArithmeticProcedureTemplate` whose leaves are bound operands or
+  exact integer constants and whose internal nodes are exact arithmetic
+  operations; and
+- no host-language callback, source fragment, parser expression, or evaluated
+  code.
+
+The procedure template is materialized into the shared immutable expression
+algebra. Instantiation retains the exact `ArithmeticStrategyRule` definition
+(including its ID/version, source pattern, guard, and procedure template),
+source bindings, materialized expression, exact result, and a
+`PrimitiveOperation` trace in `ArithmeticProcedureExecutionWitness`.
+Witness construction validates binding names against the rule pattern,
+re-evaluates the typed guard, rematerializes the exact template, and replays
+the operation trace. The rule cannot be cross-wired to a different source
+pattern or template while retaining a valid witness. A false guard simply makes a rule inapplicable; a template that
+cannot be materialized in its exact integer domain or fails the source identity
+is refused with a typed rejection reason. Declarative witnesses obtain their
+operation trace from the same `expression_operations` contract as legacy
+expression costing; terminal Sum fallbacks use that trace as well, preserving
+the established right-term-index convention for each left-fold addition.
+
+The user's `ArithmeticStrategyRepertoire` is a distinct immutable declaration
+of available rule versions. Catalogue membership does not imply user
+availability; availability does not imply person-specific fluency; fluency
+does not prove which strategy was used on a trial; and a candidate selected by
+the optimizer is not a verified observation of the person's actual method.
+Observed strategy is fallible evidence and may later be modelled as a latent
+variable with posterior uncertainty. Stage 1 does not perform that inference.
+
+The repertoire is a set of available rule versions, not a priority sequence.
+Construction canonicalizes its immutable tuple by stable rule ID and version
+before any bounded generation occurs. Thus authoring order cannot silently
+change which rule survives an inspection budget or produce different terminal
+prices under one model identity. A future priority policy must be a separate
+typed input and part of the cost-model identity.
+
+Candidate generation is scoped to one exact binary source operation. Both
+catalogue size and repertoire size are bounded at 256; per-invocation rule
+inspection is bounded at 256 and generated candidates at 256 (default 64).
+The result distinguishes complete generation from truncation and retains
+typed rejection and truncation reasons. No text format or authoring UI is
+specified here: Stage 0 establishes semantics and type contracts, not a DSL
+parser. The initial template algebra is intentionally small; additional
+operations, stateful digit transducers, wider source patterns, and candidate
+families require separately verified typed extensions.
+
+This boundary shares exact expression semantics and replay with Rex but does
+not share the vector rewrite catalogue or its global frontier. It is the
+semantic home for user-authored strategies; cost policy remains in the
+person-specific `ArithmeticStrategyCostModel`, and optimization consumes only
+validated candidates admitted by the person's repertoire.
+
 ## Arithmetic procedure and evaluation-strategy layer
 
 The arithmetic fluency types are consumed by a separate evaluation-procedure
@@ -259,7 +332,9 @@ Addition exposes distinct direct fact retrieval, verified column addition, and
 near-double composition. A procedural-only fluency lookup suppresses direct
 retrieval for that fact; the column procedure remains available and retains
 the typed status of each digit fact. A near-double route composes the double
-and increment as two independently checked addition methods.
+and increment as two independently checked addition methods. The
+procedure-aware terminal adapter prices these verified alternatives instead
+of also charging the same primitive addition through the base model.
 
 Multiplication generation compares direct retrieval with a bounded collection
 of exact routes: one-factor increment, doubling an even factor, repeated
@@ -300,8 +375,81 @@ Compensation, place-value transformations, larger/multi-pair associations,
 strategy self-report calibration, and latent strategy inference remain
 additional obligations. Until suitable observations and a separate inference
 contract exist, time / accuracy observations are not converted into asserted
-strategy labels. These costs remain outside the rewrite optimizer's
-expression-only frontier; non-local search remains refused.
+strategy labels. These procedure costs remain separate from the vector/dot-product
+`RewriteCatalogue`; Stage 1 composes them into terminal evaluation without
+merging the rule domains or changing the expression-only rewrite frontier.
+Global plan-wide and history-dependent search costs remain refused.
+
+## Procedure-aware terminal evaluation
+
+`ProcedureAwareCostModel` is a distinct optimizer model variant.
+The common `RewriteCostModel` protocol owns rewrite-edge pricing; legacy
+`CostModel` extends it with primitive-operation pricing. The optimizer accepts
+an explicit union of legacy `CostModel` and `ProcedureAwareCostModel`. The
+procedure-aware variant does not implement `CostModel` or expose
+`primitive_cost`, so it cannot be passed to the legacy `expression_cost`
+interpreter and silently omit terminal strategy costs. No optional terminal
+hook is added to the legacy protocol.
+
+For a supported binary addition or multiplication, the selected verified
+procedure cost **replaces** the base model's `primitive_cost` for that same
+operation. It is not added to it. Rewrite costs delegate unchanged to the
+wrapped legacy model; subtraction, exact division, powers, and explicit
+fallback operations also retain that model's primitive prices. Existing direct
+`CostModel` implementations are unchanged.
+
+The terminal result is `ProcedureAwareTerminalEvaluation`. It retains the
+exact terminal `Expression` and `EvaluationPlan`, typed person identity and the existing typed fluency profile ID/version,
+both cost-model identities, exact denotation,
+the complete cost breakdown, and typed decisions. Each `TerminalOperationPricing` records its
+`OperationSite`, exact operands/result, all priced alternatives, the selected
+least-cost typed procedure/tree, and the complete or truncated candidate
+generation result. If no candidate can be admitted, a
+`TerminalPrimitiveFallback` records the exact operation(s), reason, and
+generation evidence while delegating only those operations to the base model.
+
+The binary addition and multiplication paths consume the verified PR #19
+candidate families and the Stage 0 repertoire-enabled `ArithmeticStrategyCatalogue`.
+For n-term `Sum` expressions, every generated `SumStrategyPlan` prices each
+internal node from that node's actual child values and method witness. The
+existing bounded family remains expression-order left fold plus the recognised
+source-pair alternatives; a truncated family remains visibly incomplete.
+Stage 1 does not enumerate arbitrary associations or product trees.
+
+Dot products retain their original `axis_pairs` pairing. Each component
+multiplication and each accumulation addition is priced from its actual
+operands, and its `OperationSite` retains the source `AxisId`; shifted-vector
+offset additions retain their vector side as well. This consumes only
+independently available per-fact profile evidence. A measured composite
+dot-product latency is not a fact fluency and is never projected into an
+individual multiplication or addition entry. The dot product and its
+`EvaluationPlan` remain the composite source task.
+
+The breakdown keeps fact retrieval, procedure execution, recognition,
+candidate selection, reorganization, strategy-tree working memory, and legacy
+primitive fallback as separate cost components. For the user-authored closed
+templates, execution and recognition have explicit required methods on
+`ArithmeticStrategyCostModel`; they are not an optional hook. Implementations
+of that strategy-cost protocol must provide the full contract.
+
+The strategy-tree working-memory footprint is scoped to the selected bounded
+operation strategy. It is not a global liveness/scheduling price over the full
+`EvaluationPlan`, and does not price derivation length or shared values across
+separate terminal operations. Global plan-wide working memory and task
+scheduling remain reserved work. Cumulative axis/history-sensitive costs remain
+refused.
+
+The adapter deliberately declares no `cost_locality`. Consequently, the
+optimizer disables locality-dependent leaf pruning and best-first replacement
+shortcuts and recomputes exact terminal cost for each expression. The terminal
+price is nevertheless a pure function of the exact current expression and the
+fixed immutable profile/catalogue/cost snapshots, not the rewrite history.
+Expression-only frontier identity and the existing depth/cost dominance relation
+therefore remain valid. A base model declaring `NON_LOCAL` is rejected: adding
+history-dependent state, transitions, dominance, and admissible pruning bounds
+is outside this stage. The native kernel accepts only a flat `CostProfile` and
+continues to decline this adapter; the verified Python reference/best-first
+paths are used instead.
 
 ## The teacher objective and the cost components it requires
 
@@ -316,14 +464,18 @@ provisional; the structure must already admit them.
 
 | # | Component | What its price depends on | Status in the contracts |
 |---|---|---|---|
-| 1 | Local arithmetic of the terminal expression | each `PrimitiveOperation`: kind, operands, result, site | Local. Serviced by `primitive_cost`. |
-| 2 | Per-rewrite structural cost | the `RewriteApplication` and its typed witness (axes touched, residual size) | Local. Serviced by `rewrite_cost`. |
-| 3 | Working-memory occupancy: distinct live intermediate results (a repeated sub-expression is a memoised thunk once written down) and derivation length | the whole terminal expression and its `EvaluationPlan`; step count where the model charges for it | Non-local and plan-wide, but history-free. Not expressible through per-operation prices, because an equal subtree elsewhere changes a subtree's price. Needs a plan-level pricing hook (reserved, not yet defined). Depth is already part of the search state. |
+| 1 | Local arithmetic of the terminal expression | each `PrimitiveOperation`: kind, operands, result, site; for supported binary addition/multiplication, the verified procedure candidate and its typed execution/selection evidence | Legacy models use `primitive_cost`. `ProcedureAwareCostModel` replaces that charge for supported addition/multiplication with a separate retrieval/execution/recognition/selection/reorganization/strategy-tree breakdown; all other operations delegate to the base model. |
+| 2 | Per-rewrite structural cost | the `RewriteApplication` and its typed witness (axes touched, residual size) | Local. Serviced unchanged by `rewrite_cost`. |
+| 3 | Working-memory occupancy across the whole terminal expression and derivation length | the whole terminal expression and its `EvaluationPlan`; step count where charged | Global plan-wide liveness/scheduling and derivation length remain unimplemented. The existing arithmetic-strategy breakdown prices only the bounded candidate tree's local footprint, not shared values or task liveness across the complete plan. |
 | 4 | Cumulative axis and permutation bookkeeping | the sequence of axis-sensitive applications so far, not only one witness | Non-local and history-dependent. Needs the extended search state below. |
-| 5 | Task and evaluation-plan scheduling: order of resolution and pending operations held at once | the `EvaluationPlan` | Non-local and plan-wide, like component 3. `EvaluationPlan` already separates residual tasks from assembly, so room exists without redesigning the search state. |
+| 5 | Task and evaluation-plan scheduling: order of resolution and pending operations held at once | the `EvaluationPlan` | Non-local and plan-wide. `EvaluationPlan` preserves the structure, but a global scheduling price remains unimplemented. |
 
-Only components 1 and 2 are serviced today. The current objective prices exactly
-those, and no document or message should claim it prices 3, 4, or 5.
+The legacy objective continues to price components 1 and 2 through local
+callbacks. The explicit procedure-aware adapter refines component 1 for binary
+addition and multiplication while leaving component 2 unchanged. Global
+plan-wide components 3 and 5, plus history-dependent component 4, remain
+outside the objective; the candidate-local working-memory contribution must not
+be described as a global EvaluationPlan price.
 
 A model declares what its prices may depend on with `cost_locality`
 (`CostLocality.LOCAL` or `CostLocality.NON_LOCAL`). The optimizer accepts local
@@ -566,9 +718,9 @@ Associativity of integer addition or multiplication is a mathematical equivalenc
 For example, the source terms 6, 5, and 4 can be evaluated as either:
 
 - `(6 + 5) + 4`: the first operation produces 11 and has a units-column carry;
-- `(6 + 4) + 5`: the first operation produces 10 without a carry.
+- `(6 + 4) + 5`: the first operation produces 10; a conventional column trace has units total 10, result digit 0, and outgoing carry 1.
 
-Both trees produce 15, but they expose different intermediate facts and procedure traces. The cost model must price every internal operation from that node's exact operands and profile evidence, then separately account for the selected pattern's recognition, selection, and reorganization where applicable. A list-level cost based only on the operand multiset, number of operators, or final value would erase this distinction and is not an admissible representation of human arithmetic effort.
+Both trees produce 15, but they expose different intermediate facts and procedure traces. The conventional 6+4 column operation does carry into the tens column; the complement-to-ten recognition is separate evidence, not a reason to falsify that trace. The cost model must price every internal operation from that node's exact operands and profile evidence, then separately account for the selected pattern's recognition, selection, and reorganization where applicable. A list-level cost based only on the operand multiset, number of operators, or final value would erase this distinction and is not an admissible representation of human arithmetic effort.
 
 The new `SumStrategyPlan` therefore preserves original addend identities at leaves and exact binary addition methods at internal nodes. The current bounded generator explores expression-order left fold and one recognized source-pair grouping (complement-to-ten, double, or near-double); it does not claim exhaustive enumeration of all association trees or multi-pair partitions. Multiplication over a factor sequence requires the analogous source-identified product tree before reassociation can be priced honestly. Dot-product products must continue to be paired by stable `AxisId`; accumulation alternatives must preserve those source pairings.
 

@@ -5,14 +5,17 @@ import heapq
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
-from typing import Protocol
+from typing import Protocol, TypeAlias
 
-from .costs import Cost, CostLocality, CostModel, ZERO_COST, declared_cost_locality, expression_cost
+from .costs import Cost, CostLocality, CostModel, RewriteCostModel, ZERO_COST, declared_cost_locality, expression_cost
 from .domain import Expression, LinearForm, expression_value
 from .evaluation import EvaluationPlan, EvaluationPlanner, default_evaluation_planner
 from .expression import expression_from_linear_form, node_count
 from .locality import ReplacementCosts, exceeds_incumbent
 from .rules.api import RewriteApplication, RewriteCatalogue, applications_for
+from .terminal_evaluation import ProcedureAwareCostModel, ProcedureAwareTerminalEvaluation
+
+OptimizationCostModel: TypeAlias = CostModel | ProcedureAwareCostModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +57,7 @@ class RewritePlan:
     evaluation_cost: Cost
     evaluation_plan: EvaluationPlan
     cost_model_identity: str
+    terminal_evaluation: ProcedureAwareTerminalEvaluation | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.steps, tuple) or any(not isinstance(step, CostedRewrite) for step in self.steps):
@@ -66,6 +70,15 @@ class RewritePlan:
             raise ValueError("evaluation plan source must be the terminal rewrite expression")
         if not isinstance(self.cost_model_identity, str) or not self.cost_model_identity.strip():
             raise ValueError("rewrite plan must identify its cost model")
+        if self.terminal_evaluation is not None:
+            if not isinstance(self.terminal_evaluation, ProcedureAwareTerminalEvaluation):
+                raise TypeError("rewrite plan terminal evaluation must be typed")
+            if self.terminal_evaluation.expression != self.result:
+                raise ValueError("rewrite plan terminal evaluation must price its exact result expression")
+            if self.terminal_evaluation.evaluation_plan != self.evaluation_plan:
+                raise ValueError("rewrite plan terminal evaluation must retain its exact EvaluationPlan")
+            if self.terminal_evaluation.cost != self.evaluation_cost:
+                raise ValueError("rewrite plan evaluation cost must equal its typed terminal evaluation")
         current = self.initial
         for step in self.steps:
             if step.application.before_expression != current:
@@ -128,7 +141,7 @@ class Optimizer(Protocol):
         self,
         expression: Expression,
         catalogue: RewriteCatalogue,
-        cost_model: CostModel,
+        cost_model: OptimizationCostModel,
         limits: SearchLimits = SearchLimits(),
         evaluation_planner: EvaluationPlanner = default_evaluation_planner,
     ) -> OptimizationResult:
@@ -171,7 +184,7 @@ class _LeafFloor:
 def check_search_inputs(
     expression: Expression,
     catalogue: RewriteCatalogue,
-    cost_model: CostModel,
+    cost_model: RewriteCostModel,
     limits: SearchLimits,
 ) -> CostLocality | None:
     """Refuse inputs no strategy can search soundly; return the model's declared locality.
@@ -197,10 +210,22 @@ def check_search_inputs(
     return locality
 
 
+def _price_terminal(
+    expression: Expression,
+    cost_model: OptimizationCostModel,
+    evaluation_planner: EvaluationPlanner,
+) -> tuple[Cost, EvaluationPlan, ProcedureAwareTerminalEvaluation | None]:
+    evaluation_plan = evaluation_planner(expression)
+    if isinstance(cost_model, ProcedureAwareCostModel):
+        terminal = cost_model.terminal_evaluation(expression, evaluation_plan)
+        return terminal.cost, evaluation_plan, terminal
+    return expression_cost(expression, cost_model), evaluation_plan, None
+
+
 def optimize(
     expression: Expression,
     catalogue: RewriteCatalogue,
-    cost_model: CostModel,
+    cost_model: OptimizationCostModel,
     limits: SearchLimits = SearchLimits(),
     evaluation_planner: EvaluationPlanner = default_evaluation_planner,
 ) -> OptimizationResult:
@@ -222,14 +247,17 @@ def optimize(
     # Leaf pruning is sound only when the model declares locality (see _LeafFloor).
     prune_leaves = locality is CostLocality.LOCAL
 
-    baseline_evaluation_cost = expression_cost(expression, cost_model)
+    baseline_evaluation_cost, baseline_evaluation_plan, baseline_terminal_evaluation = _price_terminal(
+        expression, cost_model, evaluation_planner,
+    )
     baseline_plan = RewritePlan(
         initial=expression,
         steps=(),
         result=expression,
         evaluation_cost=baseline_evaluation_cost,
-        evaluation_plan=evaluation_planner(expression),
+        evaluation_plan=baseline_evaluation_plan,
         cost_model_identity=cost_model_identity,
+        terminal_evaluation=baseline_terminal_evaluation,
     )
     best_plan = baseline_plan
     best_total = baseline_plan.total_cost
@@ -259,7 +287,9 @@ def optimize(
             break
         expanded += 1
 
-        terminal_cost = expression_cost(node.expression, cost_model)
+        terminal_cost, terminal_evaluation_plan, terminal_evaluation = _price_terminal(
+            node.expression, cost_model, evaluation_planner,
+        )
         total_cost = accumulated_cost + terminal_cost
         if total_cost < best_total:
             best_total = total_cost
@@ -268,14 +298,20 @@ def optimize(
                 steps=node.steps,
                 result=node.expression,
                 evaluation_cost=terminal_cost,
-                evaluation_plan=evaluation_planner(node.expression),
+                evaluation_plan=terminal_evaluation_plan,
                 cost_model_identity=cost_model_identity,
+                terminal_evaluation=terminal_evaluation,
             )
 
         if node.depth >= limits.max_rewrites:
             continue
 
-        leaf_floor = _LeafFloor(terminal_cost, cost_model) if prune_leaves else None
+        if isinstance(cost_model, ProcedureAwareCostModel):
+            leaf_floor = None
+        elif prune_leaves:
+            leaf_floor = _LeafFloor(terminal_cost, cost_model)
+        else:
+            leaf_floor = None
         application_iterator = iter(applications_for(node.expression, catalogue))
         while True:
             # Check before requesting the next lazy application: no application
@@ -342,7 +378,7 @@ def optimize(
 def optimize_linear_form(
     form: LinearForm,
     catalogue: RewriteCatalogue,
-    cost_model: CostModel,
+    cost_model: OptimizationCostModel,
     limits: SearchLimits = SearchLimits(),
     optimizer: Optimizer = optimize,
     evaluation_planner: EvaluationPlanner = default_evaluation_planner,

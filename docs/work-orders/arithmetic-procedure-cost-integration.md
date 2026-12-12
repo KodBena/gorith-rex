@@ -1,6 +1,8 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: proposed; begin after PR #19 is merged to main  
+Status: Stages 0 and 1 complete; subsequent roadmap stages not started  
+Implementation branch: `feat/20-terminal-arithmetic-cost-composition`  
+Base: `ce054f89c1e7b27d8af9e4d2308226470b69155a` (gorith-rex main after PR #19 merge)  
 Umbrella: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
 Gorith measurement: [gorith PR #15](https://github.com/KodBena/gorith/pull/15)  
 Gorith SPA acquisition: [gorith#16](https://github.com/KodBena/gorith/issues/16)  
@@ -22,9 +24,17 @@ Expression-order tree: (a + b) + c
     11 + 4 -> 15
 
 Regrouped tree: (a + c) + b
-    6 + 4  -> 10   [no carry]
+    6 + 4  -> 10   [units total 10, result digit 0, outgoing carry 1]
     10 + 5 -> 15
 ~~~
+
+**Trace precision:** the earlier "no carry" annotation for 6+4 was incorrect.
+A conventional decimal `ColumnAdditionTrace` carries 1 from the units column
+when adding 6+4; its output digit is 0. The first operations therefore both
+carry, but their exact column totals and result digits differ (11/1 versus
+10/0), and the (6,4) pair additionally admits complement-to-ten recognition.
+A future make-ten procedure must have its own typed witness; it must not be
+misrepresented as a conventional column trace.
 
 The two candidate evaluation trees contain different binary operations. A human-cost model must price the exact operands and procedure at every internal node. It must not assign one cost to the unordered operand set {6,5,4}, count only two plus signs, or assume reassociation preserves cost.
 
@@ -48,6 +58,67 @@ PR #19 supplies:
 
 The PR does **not** yet wire ArithmeticStrategyCostModel into the existing rewrite CostModel's terminal-expression objective. Its sum generator does not enumerate every binary association, all disjoint pair partitions, or multi-stage compensation/place-value strategies. Multiplication procedure generation currently handles one binary product; it is not yet a strategy tree for an arbitrary factor sequence.
 
+## Newly identified requirement: a declarative strategy DSL
+
+The strategy catalogue must not be limited to procedures hard-coded by the optimizer authors. A user may already know arithmetic tricks and how they execute particular forms; those known methods should be representable as user-owned, versioned strategy rules that can be matched against concrete operands.
+
+The supplied mental-arithmetic corpora propose a useful starting vocabulary:
+
+- Positional primitives: decimal shifts, width-guarded concatenation, halving/doubling, complements, and exact rational scaling.
+- Retrieval primitives: digit facts, multiplication facts, squares, and sparse memorized constants, with person-specific availability and fluency.
+- Guard features: carries/borrows, digit count, digit values, nonzero digits, trailing zeros, parity, powers of two, roundness, and final digits.
+- Procedure families: compensation, bridging, near-doubles, special multipliers, near-base multiplication, square identities, factor migration, signed-digit methods, carry-save methods, and complement-based constructions.
+
+These are candidate rules, not axioms to copy into the executable catalogue without review. Each proposed identity, guard, integer-domain condition, and cost assumption must be checked independently.
+
+### Recommended architectural boundary
+
+Reuse Rex's exact integer expression semantics, immutable expression nodes, typed cost values, and replay/validation infrastructure where their contracts fit. Do **not** immediately mix scalar human-procedure rules into the existing dot-product/vector `RewriteCatalogue` or its global search frontier.
+
+Introduce a distinct `ArithmeticStrategyCatalogue` (or equivalently named procedure-rule catalogue) and a scoped candidate-generation contract. It should produce typed, replayable alternatives for a primitive operation or a source-identified n-ary evaluation tree. The existing dot-product rewrite catalogue continues to transform mathematical structure; the arithmetic strategy catalogue describes ways a human can execute the resulting arithmetic.
+
+This is deliberately a shared semantic core with separate rule domains at first—not two independent arithmetic implementations, and not one unbounded global rule catalogue. Reconsider catalogue unification only if the contracts demonstrate that search identity, candidate semantics, witnesses, cost ownership, and resource bounds really coincide.
+
+### Rule and procedure contract to design
+
+A rule declaration should have a stable rule identity and version, a typed source pattern, a typed guard, and a typed procedure/result template. Its instantiated witness must retain source bindings, exact intermediate values, and the operations actually performed. A procedure may be a tree or an explicitly stateful digit-by-digit transducer; a Mealy-machine-style transition model is a possible representation for carry propagation and digit/string transformations, but transition count alone is not a cognitive cost.
+
+The DSL must be a closed, parsed, typed language. Do not execute arbitrary Python, JavaScript, or user-supplied source code. Guards and feature expressions must be total over their declared operand domains, and candidate generation must be bounded. Every instantiated candidate must replay to the exact source integer result before it can be considered by the optimizer. Where symbolic identity is guaranteed by a built-in typed template, encode that guarantee in the template; otherwise require exact instance validation and retain the evidence.
+
+The primitive semantics need explicit domain contracts. For example:
+
+- `shift(x,k)` must distinguish exact integer scaling from division that leaves a remainder.
+- `cat(a,b,w)` is a cheap concatenation only when the lower block is proven to fit the declared width (for non-negative values, `0 <= b < 10**w`). Overflow must not silently retain concatenation cost.
+- `half(x)` must distinguish exact halving from a non-integral result; odd operands need an explicitly represented alternative if the domain permits it.
+- `comp(x,B)` must state the base and digit/domain assumptions.
+- Fact/square/product lookup must consult the person's versioned repertoire/fluency evidence; an absent observation is not automatically a cheap lookup.
+
+Cost features such as `carries(a,b)`, `borrows(a,b)`, `len(x)`, `digit(x,i)`, `tz(x)`, and `held(plan)` should be typed observations over the instantiated execution witness, not arbitrary opaque callbacks. Shared subexpressions should be represented as DAG references when they are genuinely computed once; otherwise a tree would erase or double-charge the work.
+
+### Repertoire, procedure, fluency, and selection are different facts
+
+Keep these concepts separate in the types:
+
+1. **Repertoire/availability:** the user knows or has enabled a strategy rule, so it may be considered.
+2. **Procedure semantics:** the rule's instantiated execution trace, including exact operations and intermediate states.
+3. **Fluency:** evidence about how reliably and quickly this person executes the rule or its component operations.
+4. **Observed strategy:** a report or other observation about what the person actually used on a particular trial; self-report is fallible evidence, not ground truth.
+5. **Recommendation/selection:** the optimizer's choice among available, validated candidates under the person's immutable cost model.
+
+Knowing a trick must not imply that it is fast for that person. Conversely, a model must not recommend a rule the user has not declared available merely because its simulated primitive count looks attractive, unless the application explicitly offers a learning/teaching mode that introduces unfamiliar strategies.
+
+### Psychometric estimation from simulated procedures
+
+A candidate procedure can be simulated to produce an interpretable feature/operation trace: fact lookups, digit operations, shifts, concatenations, carries/borrows, intermediate values, state transitions, and simultaneously held results. That trace can become the predictor input for a person-specific cost model fitted from observed trials.
+
+The fitting contract must not assume that every observed response identifies one candidate algorithm with certainty. The unobserved strategy is a latent variable, not an unknowable one: infer a posterior distribution over candidate strategies from operands, the person's declared repertoire, simulated procedure traces, response latency, correctness, subjective effort, and fallible self-reports. For example, the model may infer that compensation is likely for some operand patterns and column addition for others without asserting which method was used on each individual trial.
+
+Use an explicit generative or latent-choice/mixture model. Strategy-specific execution models should predict distributions of outcomes (not just one deterministic time), while a strategy-selection model estimates which available method is likely to be chosen for a given problem and context. Marginalize over posterior strategy probabilities when estimating expected human cost or ranking recommendations; preserve posterior uncertainty and model uncertainty in the resulting profile. Do not collapse the posterior to a hard label and then treat that label as verified execution.
+
+Gorith's strategy reports remain useful noisy evidence, not truth labels. Keep answer latency, correctness, subjective effort, and reported strategy as separate observations with uncertainty and provenance. Where data do not identify competing strategies, use informative controlled trials, repertoire information, repeated operand-pattern variation, hierarchical priors, or explicit regularization; report weak identifiability rather than manufacturing certainty. Validate posterior calibration and predictive performance on held-out operands/sessions before claiming calibrated candidate costs.
+
+Composite task measurements remain composite. In particular, dot-product latency cannot be decomposed into independent multiplication and addition latencies without an experiment or model that identifies those contributions.
+
 ## Design constraints
 
 1. **Types precede algorithms.** Establish the public result and cost contracts before implementing candidate expansion or optimizer control flow.
@@ -61,7 +132,62 @@ The PR does **not** yet wire ArithmeticStrategyCostModel into the existing rewri
 
 ## Work sequence
 
-### Stage 1 — integrate operation strategies into terminal evaluation (next task)
+### Stage 0 — typed strategy-rule boundary
+
+**Completed in the current implementation branch.** The canonical contract is `docs/architecture.md` §"User-authored arithmetic strategy
+contract"; implementation is `src/gorith_rex/strategy_catalogue.py`.
+The public contract includes versioned rule identity, typed bindings and
+guards, closed exact procedure templates, replay witnesses that retain and
+revalidate the exact rule definition, a distinct user repertoire, and bounded
+generation with explicit rejection/truncation. No text parser, authoring UI,
+arbitrary expression evaluator, or statistical strategy inference is part of
+this stage.
+
+### Stage 1 — integrate typed strategy candidates into terminal evaluation
+
+**Completed in this branch.** The implementation is owned by
+`src/gorith_rex/terminal_evaluation.py`, composed with the existing
+`src/gorith_rex/strategy_costs.py`, and integrated through the optimizer's
+existing terminal-price boundary.
+
+- `ProcedureAwareCostModel` is a distinct optimizer model
+  variant accepted by an explicit union with legacy `CostModel`; it does not
+  implement that primitive-pricing protocol and exposes no `primitive_cost`
+  method. It delegates rewrite prices unchanged; for verified
+  addition/multiplication candidates, the selected procedure cost replaces
+  that operation's legacy primitive charge. Unsupported operations and
+  explicit fallbacks retain the base model's primitive prices. Existing direct
+  `CostModel` implementations are unchanged.
+- The terminal result retains the exact expression and `EvaluationPlan`,
+  typed person/profile ID/version, cost-model identities, exact value,
+  per-operation `OperationSite`, all priced alternatives, selected typed
+  procedure/tree, component breakdown, and candidate-generation completeness
+  or truncation evidence.
+- The integrated candidate family is limited to PR #19's binary addition and
+  multiplication procedures, its existing bounded sum-tree candidates, and
+  the Stage 0 repertoire-enabled typed strategy rules. It does not enumerate
+  arbitrary sum associations or multi-factor product trees.
+- Dot-product factors and accumulations are priced at their actual operands
+  and retain stable `AxisId` sites. Component fact fluencies are used only
+  where present in the profile; composite dot-product latency is not
+  decomposed into primitive multiplication/addition fluencies.
+- The adapter intentionally declares no cost locality, so locality-dependent
+  pruning/replacement shortcuts are disabled and terminal cost is recomputed
+  for each expression. A base model declaring `NON_LOCAL` is refused.
+  Candidate-local strategy-tree working memory is not represented as global
+  `EvaluationPlan` liveness/scheduling cost.
+- The packaged provisional cost profile is unchanged. No Gorith runtime
+  dependency, measurement projection, statistical fitting, or native kernel
+  implementation was added; the native backend continues to decline models
+  other than its supported flat `CostProfile`.
+
+Verification: [GitHub Actions run 49032448330](https://github.com/KodBena/gorith-rex/actions/runs/49032448330)
+on Python 3.14 completed successfully. The focused arithmetic strategy and
+terminal evaluation tests passed (41 in 10.86s), followed by the full suite
+(259 in 37.32s). Strict mypy reported no issues in 41 source files. C11 ABI
+verification, installed-wheel verification, native build, end-to-end
+Python/native parity-and-timing benchmark, and the separate ASan/UBSan native
+differential job all passed.
 
 Define a typed terminal-evaluation contract that can represent:
 
@@ -74,13 +200,13 @@ Define a typed terminal-evaluation contract that can represent:
 
 Determine how this contract composes with the existing CostModel without double-counting primitive_cost and strategy costs. Preserve a clear legacy/local path for models that only implement primitive_cost, or make the contract migration explicit and complete; do not introduce ambiguous optional hooks whose absence silently changes semantics.
 
-Initially integrate binary addition and multiplication procedure selection and the current bounded n-term sum strategy candidates. Use deterministic synthetic profiles and a test cost model so the structural behavior is testable before real measurements arrive.
+Initially integrate binary addition and multiplication procedure selection and the current bounded n-term sum strategy candidates. The terminal boundary must be able to consume candidates produced by the typed strategy-rule contract from Stage 0; a minimal closed set of typed declarative rules may be used for the vertical slice. Use deterministic synthetic profiles and a test cost model so the structural behavior is testable before real measurements arrive.
 
 Required behavioral examples:
 
 - 37 + 58: compare direct retrieval with a verified column-addition trace, showing the exact carry evidence and separate fact/procedure contributions.
 - 7 × 8: compare direct retrieval against at least one valid derived-fact route when its subfacts are retrievable under the profile; procedural-only evidence must forbid direct retrieval.
-- sum(6,5,4): compare (6+5)+4 against (6+4)+5. Ensure the first intermediate 6+5 carries while 6+4 does not, and demonstrate that the model can rank them differently for reasons attributable to their typed procedure traces, recognition/selection, and reorganization evidence.
+- sum(6,5,4): compare (6+5)+4 against (6+4)+5. Preserve the conventional decimal traces: 6+5 has units total 11, result digit 1, outgoing carry 1; 6+4 has units total 10, result digit 0, outgoing carry 1. Distinguish their costs using the actual digit operations and separately typed complement recognition, selection, and reorganization evidence.
 - A multi-digit n-term sum: verify that the cost follows the actual intermediate operands at each node, rather than a precomputed cost attached to the original operand list.
 - A composite dot product: preserve axis pairing and distinguish the composite measured task from primitive-operation fluencies.
 
@@ -94,12 +220,13 @@ Acceptance criteria:
 - The existing Dijkstra/best-first differential and pruning guarantees remain valid. Disable locality-dependent pruning or prove a valid lower bound for any newly admitted terminal-plan contribution.
 - Existing local CostModel implementations retain explicitly specified behavior; no model is silently treated as having a person profile it does not possess.
 
-### Stage 2 — broaden reduction trees without factorial search
+### Stage 2 — implement and broaden the declarative rule catalogue and reduction trees
 
-Extend the candidate catalogue only where the corresponding strategy has an explicit witness and a cost component:
+Implement the bounded parser/elaborator for the closed typed DSL and seed it with independently verified rules from the supplied arithmetic-trick corpus. Then extend the candidate catalogue only where the corresponding strategy has an explicit witness and a cost component:
 
+- Scalar-operation rules: guarded shifts, exact halves/doubles, width-safe concatenation, complements, sparse-cache lookups, compensation, near-base arithmetic, signed-digit methods, and other validated arithmeticist techniques.
 - Sum trees: additional binary associations, disjoint multiple-pair grouping, compensation, and place-value-friendly groups.
-- Product trees: source-identified factor associations and supported derived-product procedures at every internal node.
+- Product trees: source-identified factor associations and supported derived-product procedures at every internal node. Each internal node is priced from its actual intermediate operands and may expand through the user-enabled strategy catalogue.
 - Dot products: per-axis products and bounded alternatives for accumulation order, preserving AxisId-to-factor pairing.
 - Any additional n-ary operation: specify its source-identity, domain, and exact replay contract before adding it.
 
@@ -132,12 +259,14 @@ Continue under [gorith#16](https://github.com/KodBena/gorith/issues/16) after th
 - Test the SPA-to-ledger lifecycle, including the invariant that follow-up time is excluded from response latency.
 - Keep the default exercise flow unchanged unless the participant explicitly enters psychometrics collection.
 
-### Stage 5 — estimate models and distinguish current fluency from learning objectives
+### Stage 5 — simulate procedures and fit person-specific costs; distinguish fluency from learning objectives
 
 Only after suitable data exists:
 
-- Estimate item-specific retrieval and procedural execution with uncertainty and appropriate partial pooling.
-- Keep strategy selection distinct from strategy execution; latency alone does not identify a unique strategy.
+- Simulate every candidate procedure into typed operation/state traces and derive named predictor features (retrieval events, carries/borrows, shifts, safe concatenations, intermediate values, DAG reuse, and live working-memory values).
+- Fit retrieval and procedure costs from person-specific observations with uncertainty and appropriate partial pooling. Establish whether the observed data identify the strategy used; use controlled strategy-labelled trials or an explicit latent-choice model where strategy labels are absent/noisy.
+- Do not interpret a strategy self-report as a verified algorithm trace, and do not assign an unlabelled latency to the cheapest candidate by assumption.
+- Keep strategy availability, procedure semantics, procedure fluency, observed strategy, and optimizer selection distinct; latency alone does not identify a unique strategy.
 - Treat self-reports as imperfect observations rather than truth labels.
 - Keep immediate arithmetic assistance distinct from an instructional policy intended to improve future fluency.
 - Version the fitted model, data, profile snapshot, and recommendation policy. Test held-out items and later time periods, not only random splits within one stationary session.
@@ -164,4 +293,4 @@ Before admitting plan-wide or history-sensitive costs, define their dependencies
 
 ## Definition of done
 
-The first task (Stage 1) is done when exact operation alternatives and n-term evaluation trees are retained in a typed terminal-evaluation result, correctly priced and selected under a stable profile snapshot, and integrated into terminal-expression costing without double counting or breaking search soundness. Later stages remain independently tracked obligations under gorith-rex#10 and gorith#16.
+The first task is complete when the Stage 0 DSL boundary is typed and documented, and Stage 1 integrates validated operation alternatives and n-term evaluation trees into terminal-expression costing without double counting or breaking search soundness. The subsequent DSL parser/rule corpus, measurement projection, SPA, statistical fitting, and non-local search stages remain sequenced obligations under gorith-rex#10 and gorith#16.

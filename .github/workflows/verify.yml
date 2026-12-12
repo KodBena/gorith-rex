@@ -36,6 +36,8 @@ jobs:
           python -m pip install --no-deps --target /tmp/rex-wheel-check "$wheel_path"
           source_revision="$(python -c 'from gorith_rex import discover_capabilities; print(discover_capabilities().source_revision)')"
           PYTHONPATH=/tmp/rex-wheel-check SOURCE_REVISION="$source_revision" python -c "import os; from gorith_rex import discover_capabilities, verify_capability_manifest; m = discover_capabilities(); verify_capability_manifest(m); assert m.native.available and len(m.native.rule_ids) == 14; assert m.source_revision == os.environ['SOURCE_REVISION']"
+      - name: Run focused arithmetic strategy and terminal evaluation tests
+        run: python -m pytest -q tests/test_strategy_catalogue.py tests/test_terminal_evaluation.py tests/test_strategies.py
       - name: Run test suite
         run: python -m pytest -q
       - name: Run strict mypy
