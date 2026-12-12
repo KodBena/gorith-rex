@@ -132,14 +132,17 @@ from .sum_strategies import (
     recognize_triangular_sequence,
 )
 from .strategy_costs import (
+    ArithmeticRuleRecognition,
     ArithmeticStrategyCostBreakdown,
     ArithmeticStrategyCostModel,
+    CostedDeclarativeArithmeticStrategy,
     CostedMultiplicationProcedure,
     CostedSumStrategy,
     MultiplicationStrategyRankingComplete,
     MultiplicationStrategyRankingIncomplete,
     MultiplicationStrategyRanking,
     MultiplicationChoiceSelectionEvidence,
+    TerminalStrategyChoiceEvidence,
     NoReorganization,
     PatternRecognitionEvidence,
     StrategyReorganizationEvidence,
@@ -150,6 +153,18 @@ from .strategy_costs import (
     WorkingMemoryFootprint,
     price_multiplication_procedures,
     price_sum_strategies,
+    price_declarative_arithmetic_strategy,
+    price_multiplication_procedure_candidate,
+    price_sum_strategy_candidate,
+)
+from .terminal_evaluation import (
+    ProcedureAwareCostModel,
+    ProcedureAwareTerminalEvaluation,
+    TerminalEvaluationCostBreakdown,
+    TerminalEvaluationDecision,
+    TerminalFallbackReason,
+    TerminalOperationPricing,
+    TerminalPrimitiveFallback,
 )
 from .fluency import (
     ArithmeticPatternKey,
@@ -285,6 +300,19 @@ from .rules import (
 )
 
 __all__ = [
+    "ArithmeticRuleRecognition",
+    "CostedDeclarativeArithmeticStrategy",
+    "TerminalStrategyChoiceEvidence",
+    "price_declarative_arithmetic_strategy",
+    "price_multiplication_procedure_candidate",
+    "price_sum_strategy_candidate",
+    "ProcedureAwareCostModel",
+    "ProcedureAwareTerminalEvaluation",
+    "TerminalEvaluationCostBreakdown",
+    "TerminalEvaluationDecision",
+    "TerminalFallbackReason",
+    "TerminalOperationPricing",
+    "TerminalPrimitiveFallback",
     "AllOfArithmeticGuards",
     "AlwaysApplicable",
     "ArithmeticBindingName",

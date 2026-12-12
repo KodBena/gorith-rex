@@ -7,6 +7,7 @@ import pytest
 
 from gorith_rex import (
     ArithmeticFactKey,
+    ArithmeticProcedureExecutionWitness,
     ArithmeticFactKind,
     ArithmeticFluencyProfile,
     ArithmeticPatternKey,
@@ -447,6 +448,12 @@ class DeterministicStrategyCosts:
 
     def formula_execution_cost(self, execution: TriangularFormulaExecution) -> Cost:
         return Cost.parse(execution.sequence_length)
+
+    def declarative_rule_execution_cost(
+        self,
+        witness: ArithmeticProcedureExecutionWitness,
+    ) -> Cost:
+        return Cost.parse(len(witness.operations))
 
     def recognition_cost(self, evidence: tuple[object, ...]) -> Cost:
         return Cost.parse(2 * len(evidence))

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from itertools import count
 
-from .costs import ZERO_COST, Cost, CostLocality, CostModel, expression_cost
+from .costs import ZERO_COST, Cost, CostLocality, CostModel
 from .domain import Expression
 from .evaluation import EvaluationPlanner, default_evaluation_planner
 from .expression import node_count
@@ -33,6 +33,7 @@ from .optimizer import (
     SearchLimits,
     SearchStopReason,
     check_search_inputs,
+    _price_terminal,
 )
 from .rules.api import RewriteCatalogue, applications_for
 
@@ -67,14 +68,17 @@ def optimize_best_first(
     local = locality is CostLocality.LOCAL
     cost_model_identity = cost_model.identity
 
-    baseline_terminal = expression_cost(expression, cost_model)
+    baseline_terminal, baseline_evaluation_plan, baseline_terminal_evaluation = _price_terminal(
+        expression, cost_model, evaluation_planner,
+    )
     baseline_plan = RewritePlan(
         initial=expression,
         steps=(),
         result=expression,
         evaluation_cost=baseline_terminal,
-        evaluation_plan=evaluation_planner(expression),
+        evaluation_plan=baseline_evaluation_plan,
         cost_model_identity=cost_model_identity,
+        terminal_evaluation=baseline_terminal_evaluation,
     )
     best_plan = baseline_plan
     best_total = baseline_plan.total_cost
@@ -136,15 +140,24 @@ def optimize_best_first(
             ]
             labels.append((next_depth, accumulated))
 
+            exact_pricing = None
             if replacement_costs is not None:
                 terminal = replacement_costs.after(application)
             else:
-                terminal = expression_cost(next_expression, cost_model).amount
+                exact_pricing = _price_terminal(
+                    next_expression, cost_model, evaluation_planner,
+                )
+                terminal = exact_pricing[0].amount
             projected = accumulated.amount + terminal
             costed_step = CostedRewrite(application, step_cost)
             if not exceeds_incumbent(projected, best_total):
-                # Could improve on the incumbent: decide with the exact cost.
-                exact_terminal = expression_cost(next_expression, cost_model)
+                # The locality shortcut may only project the terminal cost. A
+                # candidate that can win is always decided with an exact price.
+                if exact_pricing is None:
+                    exact_pricing = _price_terminal(
+                        next_expression, cost_model, evaluation_planner,
+                    )
+                exact_terminal, exact_evaluation_plan, exact_terminal_evaluation = exact_pricing
                 if accumulated + exact_terminal < best_total:
                     best_total = accumulated + exact_terminal
                     best_plan = RewritePlan(
@@ -152,8 +165,9 @@ def optimize_best_first(
                         steps=node.steps + (costed_step,),
                         result=next_expression,
                         evaluation_cost=exact_terminal,
-                        evaluation_plan=evaluation_planner(next_expression),
+                        evaluation_plan=exact_evaluation_plan,
                         cost_model_identity=cost_model_identity,
+                        terminal_evaluation=exact_terminal_evaluation,
                     )
             if next_depth < limits.max_rewrites:
                 heapq.heappush(

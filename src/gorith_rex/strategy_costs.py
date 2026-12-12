@@ -9,6 +9,11 @@ from .addition_procedures import (
     DirectAdditionRetrieval, NearDoubleAdditionExecution, RetrievableFactFluency,
 )
 from .costs import Cost
+from .strategy_catalogue import (
+    ArithmeticProcedureExecutionWitness,
+    ArithmeticStrategyCandidate,
+    ArithmeticStrategyRuleRef,
+)
 from .fluency import (
     ColumnAdditionTrace, EstimatedFallbackFact, FactFluencyLookup,
     MeasuredFactFluency, ProceduralOnlyFact,
@@ -48,12 +53,42 @@ class MultiplicationChoiceSelectionEvidence:
             raise TypeError("multiplication candidate completeness must be boolean")
 
 
-StrategySelectionEvidence: TypeAlias = (
+StrategySelectionDetail: TypeAlias = (
     ExpressionOrderSelectionEvidence
     | PairGroupingSelectionEvidence
     | MultiplicationChoiceSelectionEvidence
     | TriangularPatternSelectionEvidence
+    | ArithmeticStrategyRuleRef
 )
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalStrategyChoiceEvidence:
+    """One selection event over all terminal candidates for this source operation."""
+
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+    source_evidence: StrategySelectionDetail
+
+    def __post_init__(self) -> None:
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("terminal strategy choice requires at least one candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("terminal strategy choice requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("terminal candidate completeness must be boolean")
+        if not isinstance(self.source_evidence, (
+            ExpressionOrderSelectionEvidence,
+            PairGroupingSelectionEvidence,
+            MultiplicationChoiceSelectionEvidence,
+            TriangularPatternSelectionEvidence,
+            ArithmeticStrategyRuleRef,
+        )):
+            raise TypeError("terminal strategy choice requires typed source selection evidence")
+
+
+StrategySelectionEvidence: TypeAlias = StrategySelectionDetail | TerminalStrategyChoiceEvidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +155,17 @@ class ArithmeticStrategyCostBreakdown:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class ArithmeticRuleRecognition:
+    """Recognition/candidate evidence for one admitted user-authored procedure."""
+
+    witness: ArithmeticProcedureExecutionWitness
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.witness, ArithmeticProcedureExecutionWitness):
+            raise TypeError("arithmetic-rule recognition requires a verified execution witness")
+
+
 class ArithmeticStrategyCostModel(Protocol):
     """Injected, immutable cost policy for one arithmetic-strategy comparison."""
 
@@ -135,6 +181,11 @@ class ArithmeticStrategyCostModel(Protocol):
     ) -> Cost: ...
 
     def formula_execution_cost(self, execution: TriangularFormulaExecution) -> Cost: ...
+
+    def declarative_rule_execution_cost(
+        self,
+        witness: ArithmeticProcedureExecutionWitness,
+    ) -> Cost: ...
 
     def recognition_cost(self, evidence: tuple[PatternRecognitionEvidence, ...]) -> Cost: ...
 
@@ -155,6 +206,7 @@ PatternRecognitionEvidence: TypeAlias = (
     | ZeroProductRecognition
     | IdentityProductRecognition
     | TriangularSequenceRecognition
+    | ArithmeticRuleRecognition
 )
 
 
@@ -204,6 +256,22 @@ class SumStrategyRankingIncomplete:
 
 
 SumStrategyRanking: TypeAlias = SumStrategyRankingComplete | SumStrategyRankingIncomplete
+
+
+@dataclass(frozen=True, slots=True)
+class CostedDeclarativeArithmeticStrategy:
+    candidate: ArithmeticStrategyCandidate
+    breakdown: ArithmeticStrategyCostBreakdown
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate, ArithmeticStrategyCandidate):
+            raise TypeError("costed declarative strategy requires a verified strategy candidate")
+        if not isinstance(self.breakdown, ArithmeticStrategyCostBreakdown):
+            raise TypeError("costed declarative strategy requires a cost breakdown")
+
+    @property
+    def strategy_id(self) -> str:
+        return self.candidate.strategy_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +336,7 @@ def price_sum_strategies(
     _validate_strategy_cost_model(cost_model)
     ranked = tuple(sorted(
         (
-            CostedSumStrategy(plan, _price_sum_strategy(plan, cost_model))
+            price_sum_strategy_candidate(plan, cost_model, plan.selection)
             for plan in generation.candidates
         ),
         key=lambda item: (item.breakdown.total.amount, item.strategy.strategy_id),
@@ -294,14 +362,11 @@ def price_multiplication_procedures(
         raise ValueError("complete multiplication generation unexpectedly has no candidates")
     ranked = tuple(sorted(
         (
-            CostedMultiplicationProcedure(
+            price_multiplication_procedure_candidate(
                 candidate,
-                _price_multiplication_candidate(
-                    candidate,
-                    cost_model,
-                    MultiplicationChoiceSelectionEvidence(
-                        len(candidates), candidate.strategy_id, is_complete,
-                    ),
+                cost_model,
+                MultiplicationChoiceSelectionEvidence(
+                    len(candidates), candidate.strategy_id, is_complete,
                 ),
             )
             for candidate in candidates
@@ -313,16 +378,70 @@ def price_multiplication_procedures(
     return MultiplicationStrategyRankingComplete(ranked)
 
 
+def price_sum_strategy_candidate(
+    strategy: SumStrategyCandidate,
+    cost_model: ArithmeticStrategyCostModel,
+    selection_evidence: StrategySelectionEvidence,
+) -> CostedSumStrategy:
+    """Price one replayable sum plan with the terminal candidate-family choice."""
+    if not isinstance(strategy, (SumStrategyPlan, TriangularFormulaStrategyPlan)):
+        raise TypeError("sum strategy pricing requires a typed sum plan")
+    _validate_strategy_cost_model(cost_model)
+    return CostedSumStrategy(
+        strategy,
+        _price_sum_strategy(strategy, cost_model, selection_evidence),
+    )
+
+
+def price_multiplication_procedure_candidate(
+    candidate: MultiplicationProcedureCandidate,
+    cost_model: ArithmeticStrategyCostModel,
+    selection_evidence: StrategySelectionEvidence,
+) -> CostedMultiplicationProcedure:
+    """Price one exact multiplication route with the combined terminal selection."""
+    if not isinstance(candidate, MultiplicationProcedureCandidate):
+        raise TypeError("multiplication strategy pricing requires a typed candidate")
+    _validate_strategy_cost_model(cost_model)
+    return CostedMultiplicationProcedure(
+        candidate,
+        _price_multiplication_candidate(candidate, cost_model, selection_evidence),
+    )
+
+
+def price_declarative_arithmetic_strategy(
+    candidate: ArithmeticStrategyCandidate,
+    cost_model: ArithmeticStrategyCostModel,
+    selection_evidence: StrategySelectionEvidence,
+) -> CostedDeclarativeArithmeticStrategy:
+    """Price a Stage-0 candidate without treating its operations as fact retrieval."""
+    if not isinstance(candidate, ArithmeticStrategyCandidate):
+        raise TypeError("declarative strategy pricing requires a verified candidate")
+    _validate_strategy_cost_model(cost_model)
+    witness = candidate.witness
+    return CostedDeclarativeArithmeticStrategy(
+        candidate,
+        ArithmeticStrategyCostBreakdown(
+            cost_model.retrieval_cost(()),
+            cost_model.declarative_rule_execution_cost(witness),
+            cost_model.recognition_cost((ArithmeticRuleRecognition(witness),)),
+            cost_model.selection_cost(selection_evidence),
+            cost_model.reorganization_cost(NoReorganization()),
+            cost_model.working_memory_cost(_procedure_working_memory_footprint(witness)),
+        ),
+    )
+
+
 def _price_sum_strategy(
     strategy: SumStrategyCandidate,
     cost_model: ArithmeticStrategyCostModel,
+    selection_evidence: StrategySelectionEvidence,
 ) -> ArithmeticStrategyCostBreakdown:
     if isinstance(strategy, TriangularFormulaStrategyPlan):
         return ArithmeticStrategyCostBreakdown(
             cost_model.retrieval_cost(()),
             cost_model.formula_execution_cost(strategy.execution),
             cost_model.recognition_cost((strategy.recognition,)),
-            cost_model.selection_cost(strategy.selection),
+            cost_model.selection_cost(selection_evidence),
             cost_model.reorganization_cost(NoReorganization()),
             cost_model.working_memory_cost(WorkingMemoryFootprint(2, 1)),
         )
@@ -335,12 +454,11 @@ def _price_sum_strategy(
             recognition.append(node.recognition)
         _collect_addition_method(node.method, retrieval, procedural_only, traces)
     footprint = _sum_working_memory_footprint(strategy.root)
-    selection = strategy.selection
     return ArithmeticStrategyCostBreakdown(
         cost_model.retrieval_cost(tuple(retrieval)),
         cost_model.procedure_execution_cost(tuple(traces), tuple(procedural_only)),
         cost_model.recognition_cost(tuple(recognition)),
-        cost_model.selection_cost(selection),
+        cost_model.selection_cost(selection_evidence),
         cost_model.reorganization_cost(strategy.reorganization),
         cost_model.working_memory_cost(footprint),
     )
@@ -349,7 +467,7 @@ def _price_sum_strategy(
 def _price_multiplication_candidate(
     candidate: MultiplicationProcedureCandidate,
     cost_model: ArithmeticStrategyCostModel,
-    selection: MultiplicationChoiceSelectionEvidence,
+    selection: StrategySelectionEvidence,
 ) -> ArithmeticStrategyCostBreakdown:
     retrieval: list[RetrievableFactFluency] = []
     procedural_only: list[ProceduralOnlyFact] = []
@@ -455,6 +573,14 @@ def _peak_live_sum_intermediates(
 
 
 
+def _procedure_working_memory_footprint(
+    witness: ArithmeticProcedureExecutionWitness,
+) -> WorkingMemoryFootprint:
+    intermediate_count = max(0, len(witness.operations) - 1)
+    peak_live = 0 if intermediate_count == 0 else min(intermediate_count, 2)
+    return WorkingMemoryFootprint(intermediate_count, peak_live)
+
+
 def _multiplication_working_memory_footprint(
     procedure: MultiplicationProcedure,
 ) -> WorkingMemoryFootprint:
@@ -474,7 +600,8 @@ def _multiplication_working_memory_footprint(
 def _validate_strategy_cost_model(cost_model: ArithmeticStrategyCostModel) -> None:
     required = (
         "retrieval_cost", "procedure_execution_cost", "formula_execution_cost",
-        "recognition_cost", "selection_cost", "reorganization_cost", "working_memory_cost",
+        "declarative_rule_execution_cost", "recognition_cost", "selection_cost",
+        "reorganization_cost", "working_memory_cost",
     )
     if not isinstance(cost_model.identity, str) or not cost_model.identity.strip():
         raise ValueError("arithmetic strategy cost model identity must not be empty")

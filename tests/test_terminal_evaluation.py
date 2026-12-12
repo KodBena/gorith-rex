@@ -1,0 +1,561 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from decimal import Decimal
+
+import pytest
+
+from gorith_rex import (
+    ArithmeticBindingName,
+    ArithmeticFactKey,
+    ArithmeticFactKind,
+    ArithmeticFluencyProfile,
+    ArithmeticFluencyProfileId,
+    ArithmeticFluencyProfileVersion,
+    ArithmeticIntegerDomain,
+    ArithmeticOperationKind,
+    ArithmeticPersonId,
+    ArithmeticProcedureExecutionWitness,
+    ArithmeticProcedureTemplate,
+    ArithmeticSourcePattern,
+    ArithmeticStrategyCatalogue,
+    CostedDeclarativeArithmeticStrategy,
+    CostedMultiplicationProcedure,
+    CostedSumStrategy,
+    ArithmeticStrategyCostModel,
+    ArithmeticStrategyLimits,
+    ArithmeticStrategyRepertoire,
+    ArithmeticStrategyRule,
+    ArithmeticStrategyRuleId,
+    ArithmeticStrategyRuleVersion,
+    ArithmeticTemplateApply,
+    ArithmeticTemplateConstant,
+    ArithmeticTemplateOperator,
+    AxisId,
+    BoundOperandReference,
+    ColumnAdditionExecution,
+    ColumnAdditionTrace,
+    Cost,
+    CostLocality,
+    CostProfile,
+    Difference,
+    DotProduct,
+    IntegerLiteral,
+    EstimatedFactFallbackPolicy,
+    FactFallbackReason,
+    FactFluencyEstimate,
+    LatencyInterval,
+    MeasuredFactFluency,
+    MultiplicationStrategyLimits,
+    OperandDomainGuard,
+    PatternFallbackReason,
+    ProceduralOnlyFact,
+    ProceduralOnlyFactFallbackPolicy,
+    ProceduralOnlyPatternFallbackPolicy,
+    Product,
+    PrimitiveKind,
+    PrimitiveOperation,
+    ReliabilityInterval,
+    Sum,
+    SumAdditionNode,
+    SumAddendLeaf,
+    SumStrategyPlan,
+    SumEvaluationNode,
+    TriangularFormulaExecution,
+    ProcedureAwareTerminalEvaluation,
+    TerminalOperationPricing,
+    TerminalStrategyChoiceEvidence,
+    Vector,
+    VectorComponent,
+    WorkingMemoryFootprint,
+    default_catalogue,
+    default_evaluation_planner,
+    load_default_cost_profile,
+    optimize,
+    optimize_best_first,
+    ProcedureAwareCostModel,
+)
+from gorith_rex.addition_procedures import DirectAdditionRetrieval, RetrievableFactFluency
+from gorith_rex.multiplication_procedures import (
+    DirectMultiplicationRetrieval,
+    ProductPlusFactorDerivation,
+)
+from gorith_rex.strategy_costs import (
+    ArithmeticStrategyCostBreakdown,
+    PatternRecognitionEvidence,
+    StrategyReorganizationEvidence,
+    StrategySelectionEvidence,
+)
+from gorith_rex.sum_strategies import PairRegroupingWitness, OriginalOrderEvaluation
+
+
+def _estimate() -> FactFluencyEstimate:
+    return FactFluencyEstimate(
+        LatencyInterval(
+            Decimal("70"), Decimal("100"), Decimal("140"), Decimal("0.95"),
+        ),
+        ReliabilityInterval(
+            Decimal("0.88"), Decimal("0.96"), Decimal("0.995"), Decimal("0.95"),
+        ),
+    )
+
+
+def _fact(kind: ArithmeticFactKind, left: int, right: int) -> ArithmeticFactKey:
+    return ArithmeticFactKey.of(kind, left, right)
+
+
+def _profile(
+    keys: tuple[ArithmeticFactKey, ...] = (),
+    *,
+    procedural_only: bool = False,
+) -> ArithmeticFluencyProfile:
+    entries = tuple(
+        MeasuredFactFluency(key, _estimate(), 20, "terminal-synthetic-v1")
+        for key in sorted(set(keys), key=lambda item: item.sort_key())
+    )
+    fallback = (
+        ProceduralOnlyFactFallbackPolicy(FactFallbackReason.NOT_MEASURED_IN_SNAPSHOT)
+        if procedural_only
+        else EstimatedFactFallbackPolicy(
+            _estimate(), FactFallbackReason.NOT_MEASURED_IN_SNAPSHOT,
+        )
+    )
+    return ArithmeticFluencyProfile(
+        ArithmeticPersonId("synthetic-person"),
+        ArithmeticFluencyProfileId("synthetic-profile"),
+        ArithmeticFluencyProfileVersion(3),
+        entries,
+        fallback,
+        (),
+        ProceduralOnlyPatternFallbackPolicy(PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
+    )
+
+
+class SyntheticStrategyCosts(ArithmeticStrategyCostModel):
+    """Deterministic test policy; these are not calibrated default coefficients."""
+
+    @property
+    def identity(self) -> str:
+        return "synthetic-terminal-costs-v1"
+
+    def retrieval_cost(self, facts: tuple[RetrievableFactFluency, ...]) -> Cost:
+        total = 0
+        for fact in facts:
+            key = fact.key
+            if key.kind is ArithmeticFactKind.MULTIPLICATION:
+                total += 5
+            elif key.left_operand >= 10 or key.right_operand >= 10:
+                total += 10
+            else:
+                total += 2
+        return Cost.parse(total)
+
+    def procedure_execution_cost(
+        self,
+        column_traces: tuple[ColumnAdditionTrace, ...],
+        procedural_only_facts: tuple[ProceduralOnlyFact, ...],
+    ) -> Cost:
+        return Cost.parse(
+            sum(
+                len(trace.columns)
+                + 3 * sum(column.outgoing_carry for column in trace.columns)
+                for trace in column_traces
+            )
+            + len(procedural_only_facts)
+        )
+
+    def formula_execution_cost(self, execution: TriangularFormulaExecution) -> Cost:
+        return Cost.parse(0)
+
+    def declarative_rule_execution_cost(
+        self,
+        witness: ArithmeticProcedureExecutionWitness,
+    ) -> Cost:
+        return Cost.parse(len(witness.operations))
+
+    def recognition_cost(
+        self,
+        evidence: tuple[PatternRecognitionEvidence, ...],
+    ) -> Cost:
+        return Cost.parse(2 * len(evidence))
+
+    def selection_cost(self, evidence: StrategySelectionEvidence) -> Cost:
+        if isinstance(evidence, TerminalStrategyChoiceEvidence):
+            return Cost.parse(1 + evidence.candidate_count)
+        return Cost.parse(1)
+
+    def reorganization_cost(self, evidence: StrategyReorganizationEvidence) -> Cost:
+        return Cost.parse(2 if isinstance(evidence, PairRegroupingWitness) else 0)
+
+    def working_memory_cost(self, footprint: WorkingMemoryFootprint) -> Cost:
+        return Cost.parse(footprint.peak_live_intermediate_count)
+
+
+def _model(
+    profile: ArithmeticFluencyProfile,
+    *,
+    catalogue: ArithmeticStrategyCatalogue = ArithmeticStrategyCatalogue(()),
+    repertoire: ArithmeticStrategyRepertoire = ArithmeticStrategyRepertoire(()),
+) -> ProcedureAwareCostModel:
+    return ProcedureAwareCostModel(
+        load_default_cost_profile(),
+        profile,
+        SyntheticStrategyCosts(),
+        catalogue,
+        repertoire,
+    )
+
+
+def _only_operation(
+    result: ProcedureAwareTerminalEvaluation,
+    kind: PrimitiveKind | None = None,
+) -> TerminalOperationPricing:
+    decisions = result.decisions
+    operations = tuple(item for item in decisions if isinstance(item, TerminalOperationPricing))
+    if kind is not None:
+        operations = tuple(item for item in operations if item.kind is kind)
+    assert len(operations) == 1
+    return operations[0]
+
+
+def _walk_sum(root: SumEvaluationNode) -> Iterator[SumAdditionNode]:
+    if isinstance(root, SumAddendLeaf):
+        return
+    if not isinstance(root, SumAdditionNode):
+        raise TypeError("sum evaluation tree contains an unsupported node")
+    yield from _walk_sum(root.left)
+    yield from _walk_sum(root.right)
+    yield root
+
+
+def _sum_plan_for(
+    operation: TerminalOperationPricing,
+    reorganization: type[OriginalOrderEvaluation] | type[PairRegroupingWitness],
+) -> tuple[SumStrategyPlan, ArithmeticStrategyCostBreakdown]:
+    ranked = tuple(
+        (item.strategy, item.breakdown)
+        for item in operation.alternatives
+        if isinstance(item, CostedSumStrategy)
+        and isinstance(item.strategy, SumStrategyPlan)
+        and isinstance(item.strategy.reorganization, reorganization)
+    )
+    assert ranked
+    strategy, breakdown = ranked[0]
+    return strategy, breakdown
+
+
+def test_37_plus_58_retains_retrieval_and_exact_verified_carry_trace() -> None:
+    profile = _profile((_fact(ArithmeticFactKind.ADDITION, 37, 58),))
+    expression = Sum((IntegerLiteral(37), IntegerLiteral(58)))
+    terminal = _model(profile).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    operation = _only_operation(terminal)
+
+    direct = next(
+        item for item in operation.alternatives
+        if hasattr(item, "strategy")
+        and isinstance(item.strategy, SumStrategyPlan)
+        and isinstance(item.strategy.root.method, DirectAdditionRetrieval)
+    )
+    column = next(
+        item for item in operation.alternatives
+        if hasattr(item, "strategy")
+        and isinstance(item.strategy, SumStrategyPlan)
+        and isinstance(item.strategy.root.method, ColumnAdditionExecution)
+    )
+    trace = column.strategy.root.method.trace
+
+    assert direct.breakdown.retrieval.amount > 0
+    assert column.breakdown.procedure_execution.amount > 0
+    assert trace == ColumnAdditionTrace.from_operands(37, 58)
+    assert tuple(
+        (item.left_digit, item.right_digit, item.incoming_carry,
+         item.column_total, item.result_digit, item.outgoing_carry)
+        for item in trace.columns
+    ) == ((7, 8, 0, 15, 5, 1), (3, 5, 1, 9, 9, 0))
+    assert trace.replay() == 95
+    assert terminal.value == 95
+    assert terminal.profile_person_id == ArithmeticPersonId("synthetic-person")
+    assert terminal.profile_id == "synthetic-profile"
+    assert terminal.profile_version == 3
+    assert terminal.cost == terminal.breakdown.total
+    assert terminal.breakdown.legacy_primitive_operations == Cost.parse(0)
+
+
+def test_7_times_8_compares_direct_and_derived_routes_without_inventing_retrieval() -> None:
+    keys = (
+        _fact(ArithmeticFactKind.MULTIPLICATION, 7, 8),
+        _fact(ArithmeticFactKind.MULTIPLICATION, 7, 7),
+        _fact(ArithmeticFactKind.ADDITION, 49, 7),
+    )
+    expression = Product(
+        IntegerLiteral(7),
+        IntegerLiteral(8),
+    )
+    direct_terminal = _model(_profile(keys, procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    direct_operation = _only_operation(direct_terminal)
+    assert any(
+        isinstance(item.candidate.procedure, DirectMultiplicationRetrieval)
+        for item in direct_operation.alternatives
+        if hasattr(item, "candidate")
+    )
+    assert any(
+        isinstance(item.candidate.procedure, ProductPlusFactorDerivation)
+        for item in direct_operation.alternatives
+        if hasattr(item, "candidate")
+    )
+
+    procedural_terminal = _model(_profile(
+        keys[1:], procedural_only=True,
+    )).terminal_evaluation(expression, default_evaluation_planner(expression))
+    procedural_operation = _only_operation(procedural_terminal)
+    assert not any(
+        isinstance(item.candidate.procedure, DirectMultiplicationRetrieval)
+        for item in procedural_operation.alternatives
+        if hasattr(item, "candidate")
+    )
+    derived = next(
+        item for item in procedural_operation.alternatives
+        if hasattr(item, "candidate")
+        and isinstance(item.candidate.procedure, ProductPlusFactorDerivation)
+    )
+    assert derived.candidate.procedure.result == 56
+    assert procedural_terminal.value == 56
+
+
+def test_sum_6_5_4_prices_distinct_replayable_evaluation_trees() -> None:
+    expression = Sum(tuple(IntegerLiteral(value) for value in (6, 5, 4)))
+    terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    operation = _only_operation(terminal)
+
+    left_fold, left_cost = _sum_plan_for(operation, OriginalOrderEvaluation)
+    regrouped, regrouped_cost = _sum_plan_for(operation, PairRegroupingWitness)
+    left_nodes = tuple(_walk_sum(left_fold.root))
+    grouped_nodes = tuple(_walk_sum(regrouped.root))
+
+    assert tuple((node.method.left_operand, node.method.right_operand) for node in left_nodes) == (
+        (6, 5), (11, 4),
+    )
+    assert tuple((node.method.left_operand, node.method.right_operand) for node in grouped_nodes) == (
+        (6, 4), (10, 5),
+    )
+    first_left_trace = next(
+        node.method.trace for node in left_nodes
+        if isinstance(node.method, ColumnAdditionExecution)
+        and (node.method.left_operand, node.method.right_operand) == (6, 5)
+    )
+    first_grouped_trace = next(
+        node.method.trace for node in grouped_nodes
+        if isinstance(node.method, ColumnAdditionExecution)
+        and (node.method.left_operand, node.method.right_operand) == (6, 4)
+    )
+    assert first_left_trace.columns[0].outgoing_carry == 1
+    assert first_grouped_trace.columns[0].outgoing_carry == 0
+    assert left_fold.result == regrouped.result == terminal.value == 15
+    assert left_cost.total != regrouped_cost.total
+
+
+def test_multi_digit_n_term_sum_prices_every_intermediate_binary_operation() -> None:
+    from gorith_rex import IntegerLiteral
+    source = (123, 456, 789, 101)
+    expression = Sum(tuple(IntegerLiteral(value) for value in source))
+    terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    operation = _only_operation(terminal)
+    left_fold, breakdown = _sum_plan_for(operation, OriginalOrderEvaluation)
+    nodes = tuple(_walk_sum(left_fold.root))
+    observed = tuple(
+        (node.method.left_operand, node.method.right_operand, node.value)
+        for node in nodes
+    )
+
+    assert observed == (
+        (123, 456, 579),
+        (579, 789, 1368),
+        (1368, 101, 1469),
+    )
+    assert all(
+        isinstance(node.method, ColumnAdditionExecution)
+        and node.method.trace == ColumnAdditionTrace.from_operands(
+            node.method.left_operand, node.method.right_operand,
+        )
+        for node in nodes
+    )
+    assert breakdown.procedure_execution.amount > 0
+    assert left_fold.result == terminal.value == sum(source)
+
+
+def test_dot_product_keeps_axis_factor_pairing_and_uses_only_primitive_evidence() -> None:
+    left = Vector((
+        VectorComponent(AxisId(5), 2),
+        VectorComponent(AxisId(1), 3),
+    ))
+    right = Vector((
+        VectorComponent(AxisId(1), 7),
+        VectorComponent(AxisId(5), 11),
+    ))
+    expression = DotProduct(left, right)
+    profile = _profile((
+        _fact(ArithmeticFactKind.MULTIPLICATION, 2, 11),
+        _fact(ArithmeticFactKind.MULTIPLICATION, 3, 7),
+    ), procedural_only=True)
+    terminal = _model(profile).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    operations = tuple(
+        item for item in terminal.decisions if isinstance(item, TerminalOperationPricing)
+    )
+    products = tuple(item for item in operations if item.kind.value == "multiplication")
+    additions = tuple(item for item in operations if item.kind.value == "addition")
+
+    assert tuple((item.site.axis_id, item.operands) for item in products) == (
+        (AxisId(5), (2, 11)),
+        (AxisId(1), (3, 7)),
+    )
+    assert len(additions) == 1
+    assert additions[0].site.axis_id == AxisId(1)
+    assert additions[0].operands == (22, 21)
+    assert terminal.value == 43
+    assert terminal.primitive_operations == ()
+    assert terminal.breakdown.legacy_primitive_operations == Cost.parse(0)
+    assert terminal.profile_id == "synthetic-profile"
+
+
+def test_user_authored_rule_catalogue_is_composed_but_not_merged_with_rewrite_rules() -> None:
+    left = ArithmeticBindingName("left")
+    right = ArithmeticBindingName("right")
+    rule = ArithmeticStrategyRule(
+        ArithmeticStrategyRuleId("person.factor-increment"),
+        ArithmeticStrategyRuleVersion(1),
+        ArithmeticSourcePattern(ArithmeticOperationKind.MULTIPLICATION, left, right),
+        OperandDomainGuard(right, ArithmeticIntegerDomain.POSITIVE),
+        ArithmeticProcedureTemplate(ArithmeticTemplateApply(
+            ArithmeticTemplateOperator.ADDITION,
+            ArithmeticTemplateApply(
+                ArithmeticTemplateOperator.MULTIPLICATION,
+                BoundOperandReference(left),
+                ArithmeticTemplateApply(
+                    ArithmeticTemplateOperator.SUBTRACTION,
+                    BoundOperandReference(right),
+                    ArithmeticTemplateConstant(1),
+                ),
+            ),
+            BoundOperandReference(left),
+        )),
+    )
+    catalogue = ArithmeticStrategyCatalogue((rule,))
+    repertoire = ArithmeticStrategyRepertoire((rule.reference,))
+    expression = Product(
+        IntegerLiteral(7),
+        IntegerLiteral(8),
+    )
+    terminal = _model(
+        _profile(procedural_only=True),
+        catalogue=catalogue,
+        repertoire=repertoire,
+    ).terminal_evaluation(expression, default_evaluation_planner(expression))
+    operation = _only_operation(terminal)
+    declarative = next(
+        item for item in operation.alternatives
+        if hasattr(item, "candidate")
+        and item.candidate.strategy_id == "person.factor-increment@1"
+    )
+
+    assert declarative.candidate.witness.replay() == 56
+    assert declarative.breakdown.procedure_execution == Cost.parse(3)
+    assert declarative.breakdown.retrieval == Cost.parse(0)
+    assert catalogue.rules == (rule,)
+    assert default_catalogue().rules != catalogue.rules
+
+
+def test_legacy_primitive_costs_are_retained_only_for_unintegrated_operations() -> None:
+    from gorith_rex import IntegerLiteral
+    expression = Difference(IntegerLiteral(37), IntegerLiteral(5))
+    terminal = _model(_profile()).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+
+    assert terminal.breakdown.legacy_primitive_operations == Cost.parse(1)
+    assert terminal.breakdown.strategy_cost == Cost.parse(0)
+    assert len(terminal.primitive_operations) == 1
+    with pytest.raises(ValueError, match="cannot be priced through primitive_cost"):
+        _model(_profile()).primitive_cost(
+            PrimitiveOperation(PrimitiveKind.ADDITION, (1, 2), 3)
+        )
+
+
+def test_optimizer_preserves_terminal_evidence_and_dijkstra_best_first_differential() -> None:
+    from gorith_rex import LinearForm, expression_from_linear_form
+    expression = expression_from_linear_form(
+        LinearForm.from_pairs(((3, 5), (7, 6), (10, 5))),
+    )
+    model = _model(_profile(procedural_only=True))
+    catalogue = default_catalogue()
+
+    dijkstra = optimize(expression, catalogue, model)
+    best_first = optimize_best_first(expression, catalogue, model)
+
+    assert dijkstra.plan.terminal_evaluation is not None
+    assert best_first.plan.terminal_evaluation is not None
+    assert dijkstra.plan.terminal_evaluation.profile_version == 3
+    assert best_first.plan.terminal_evaluation.profile_id == "synthetic-profile"
+    assert dijkstra.plan.total_cost == best_first.plan.total_cost
+    assert dijkstra.plan.terminal_evaluation.value == best_first.plan.terminal_evaluation.value
+    assert dijkstra.search_complete and best_first.search_complete
+
+
+def test_composed_cost_model_has_no_locality_shortcut_and_refuses_nonlocal_base() -> None:
+    from dataclasses import dataclass
+    from gorith_rex import IntegerLiteral, RewriteApplication, PrimitiveKind, PrimitiveOperation
+
+    model = _model(_profile())
+    assert not hasattr(model, "cost_locality")
+    assert model.base_cost_model.cost_locality is CostLocality.LOCAL
+
+    @dataclass(frozen=True)
+    class NonLocalModel:
+        @property
+        def identity(self) -> str:
+            return "non-local-test"
+
+        @property
+        def cost_locality(self) -> CostLocality:
+            return CostLocality.NON_LOCAL
+
+        def rewrite_cost(self, application: RewriteApplication) -> Cost:
+            return Cost.parse(0)
+
+        def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
+            return Cost.parse(1)
+
+    with pytest.raises(ValueError, match="non-local base CostModel"):
+        ProcedureAwareCostModel(
+            NonLocalModel(),
+            _profile(),
+            SyntheticStrategyCosts(),
+            ArithmeticStrategyCatalogue(()),
+            ArithmeticStrategyRepertoire(()),
+        )
+
+
+def test_terminal_candidate_generation_retains_truncation_status() -> None:
+    from gorith_rex import IntegerLiteral, SumStrategyLimits
+    expression = Sum(tuple(IntegerLiteral(value) for value in (6, 5, 4, 3)))
+    model = ProcedureAwareCostModel(
+        load_default_cost_profile(),
+        _profile(procedural_only=True),
+        SyntheticStrategyCosts(),
+        ArithmeticStrategyCatalogue(()),
+        ArithmeticStrategyRepertoire(()),
+        sum_limits=SumStrategyLimits(max_pair_probes=1),
+    )
+    terminal = model.terminal_evaluation(expression, default_evaluation_planner(expression))
+    operation = _only_operation(terminal)
+    assert not operation.candidate_generation_complete
+    assert not terminal.candidate_generation_complete
