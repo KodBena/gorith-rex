@@ -654,7 +654,7 @@ def _price_sum_operation(
             candidate_count,
             candidate.strategy_id,
             complete,
-            candidate.witness.rule,
+            candidate.witness.rule_reference,
         )
         alternatives.append(price_declarative_arithmetic_strategy(
             candidate, model.strategy_cost_model, selection,
@@ -733,7 +733,7 @@ def _price_product_operation(
             candidate_count,
             declarative_candidate.strategy_id,
             complete,
-            declarative_candidate.witness.rule,
+            declarative_candidate.witness.rule_reference,
         )
         alternatives.append(price_declarative_arithmetic_strategy(
             declarative_candidate, model.strategy_cost_model, selection,

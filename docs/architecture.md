@@ -272,11 +272,14 @@ A rule declaration contains:
   code.
 
 The procedure template is materialized into the shared immutable expression
-algebra. Instantiation retains the exact rule version, source bindings,
-materialized expression, exact result, and a `PrimitiveOperation` trace in
-`ArithmeticProcedureExecutionWitness`. Construction and candidate admission
-replay the witness and require its denotation to equal the matched source
-operation. A false guard simply makes a rule inapplicable; a template that
+algebra. Instantiation retains the exact `ArithmeticStrategyRule` definition
+(including its ID/version, source pattern, guard, and procedure template),
+source bindings, materialized expression, exact result, and a
+`PrimitiveOperation` trace in `ArithmeticProcedureExecutionWitness`.
+Witness construction validates binding names against the rule pattern,
+re-evaluates the typed guard, rematerializes the exact template, and replays
+the operation trace. The rule cannot be cross-wired to a different source
+pattern or template while retaining a valid witness. A false guard simply makes a rule inapplicable; a template that
 cannot be materialized in its exact integer domain or fails the source identity
 is refused with a typed rejection reason.
 

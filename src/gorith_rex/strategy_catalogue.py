@@ -368,7 +368,7 @@ class ArithmeticStrategyLimits:
 class ArithmeticProcedureExecutionWitness:
     """Exact replay witness retaining rule version, bindings, expression and operation trace."""
 
-    rule: ArithmeticStrategyRuleRef
+    rule: ArithmeticStrategyRule
     operation: ArithmeticOperationKind
     bindings: tuple[ArithmeticOperandBinding, ArithmeticOperandBinding]
     expression: Expression
@@ -376,16 +376,23 @@ class ArithmeticProcedureExecutionWitness:
     result: int
 
     def __post_init__(self) -> None:
-        if not isinstance(self.rule, ArithmeticStrategyRuleRef):
-            raise TypeError("procedure witness requires an exact strategy rule reference")
+        if not isinstance(self.rule, ArithmeticStrategyRule):
+            raise TypeError("procedure witness requires the exact typed strategy rule")
         if not isinstance(self.operation, ArithmeticOperationKind):
             raise TypeError("procedure witness requires an ArithmeticOperationKind")
+        if self.operation is not self.rule.source_pattern.operation:
+            raise ValueError("procedure witness operation differs from its source pattern")
         if not isinstance(self.bindings, tuple) or len(self.bindings) != 2 or any(
             not isinstance(binding, ArithmeticOperandBinding) for binding in self.bindings
         ):
             raise TypeError("procedure witness requires exactly two typed source bindings")
-        if self.bindings[0].name == self.bindings[1].name:
-            raise ValueError("procedure witness source bindings must be distinct")
+        expected_names = (
+            self.rule.source_pattern.left_binding,
+            self.rule.source_pattern.right_binding,
+        )
+        actual_names = tuple(binding.name for binding in self.bindings)
+        if actual_names != expected_names:
+            raise ValueError("procedure witness bindings do not match the rule source pattern")
         if not isinstance(self.expression, (
             IntegerLiteral, Sum, Difference, Product, ExactQuotient,
         )):
@@ -396,6 +403,12 @@ class ArithmeticProcedureExecutionWitness:
             raise TypeError("procedure witness operations must be an immutable typed trace")
         if type(self.result) is not int:
             raise TypeError("procedure witness result must be an exact integer")
+        values = {binding.name: binding.value for binding in self.bindings}
+        if not _guard_holds(self.rule.guard, values):
+            raise ValueError("procedure witness source bindings do not satisfy the rule guard")
+        expected_expression = _materialize(self.rule.procedure.result, values)
+        if self.expression != expected_expression:
+            raise ValueError("procedure witness expression differs from its exact rule template")
         left, right = (binding.value for binding in self.bindings)
         expected = left + right if self.operation is ArithmeticOperationKind.ADDITION else left * right
         if self.result != expected or expression_value(self.expression) != expected:
@@ -405,13 +418,33 @@ class ArithmeticProcedureExecutionWitness:
         if self.replay() != expected:
             raise ValueError("procedure witness failed exact replay")
 
+    @property
+    def rule_reference(self) -> ArithmeticStrategyRuleRef:
+        """Stable identity/version of the exact rule definition retained by this witness."""
+        return self.rule.reference
+
     def replay(self) -> int:
-        """Replay the typed expression and independently validate the source result."""
+        """Replay and revalidate the retained source pattern, guard and procedure template."""
+        if self.operation is not self.rule.source_pattern.operation:
+            raise ValueError("strategy procedure rule operation changed")
+        expected_names = (
+            self.rule.source_pattern.left_binding,
+            self.rule.source_pattern.right_binding,
+        )
+        if tuple(binding.name for binding in self.bindings) != expected_names:
+            raise ValueError("strategy procedure bindings differ from the source pattern")
+        values = {binding.name: binding.value for binding in self.bindings}
+        if not _guard_holds(self.rule.guard, values):
+            raise ValueError("strategy procedure bindings no longer satisfy the source guard")
+        if self.expression != _materialize(self.rule.procedure.result, values):
+            raise ValueError("strategy procedure expression differs from the retained rule template")
         value = expression_value(self.expression)
         left, right = (binding.value for binding in self.bindings)
         expected = left + right if self.operation is ArithmeticOperationKind.ADDITION else left * right
-        if value != expected:
+        if value != expected or self.result != expected:
             raise ValueError("strategy procedure replay differs from the exact source result")
+        if self.operations != _expression_operation_trace(self.expression):
+            raise ValueError("strategy procedure trace differs from its replayed expression")
         return value
 
 
@@ -559,7 +592,7 @@ def generate_arithmetic_strategy_candidates(
                 ))
                 continue
             witness = ArithmeticProcedureExecutionWitness(
-                rule.reference,
+                rule,
                 operation,
                 bindings,
                 expression,

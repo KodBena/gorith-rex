@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from gorith_rex import (
@@ -89,10 +91,11 @@ def test_user_authored_rule_is_versioned_available_and_exactly_replayable() -> N
     assert generation.rules_examined == 1
     assert len(generation.candidates) == 1
     witness = generation.candidates[0].witness
-    assert witness.rule == ArithmeticStrategyRuleRef(
+    assert witness.rule_reference == ArithmeticStrategyRuleRef(
         ArithmeticStrategyRuleId("user.multiply.increment"),
         ArithmeticStrategyRuleVersion(1),
     )
+    assert witness.rule == rule
     assert witness.bindings == (
         ArithmeticOperandBinding(ArithmeticBindingName("left"), 7),
         ArithmeticOperandBinding(ArithmeticBindingName("right"), 8),
@@ -201,6 +204,38 @@ def test_template_domain_failure_is_retained_as_a_typed_rejection() -> None:
     assert generation.candidates == ()
     assert generation.rejected
     assert generation.rejected[0].reason is ArithmeticStrategyRejectionReason.TEMPLATE_DOMAIN
+
+
+def test_execution_witness_cannot_be_cross_wired_to_another_source_pattern() -> None:
+    rule = _rule()
+    generation = generate_arithmetic_strategy_candidates(
+        ArithmeticStrategyCatalogue((rule,)),
+        _repertoire(rule),
+        ArithmeticOperationKind.MULTIPLICATION,
+        7,
+        8,
+    )
+    assert isinstance(generation, ArithmeticStrategyGenerationComplete)
+    witness = generation.candidates[0].witness
+
+    with pytest.raises(ValueError, match="bindings do not match the rule source pattern"):
+        replace(
+            witness,
+            bindings=(
+                ArithmeticOperandBinding(ArithmeticBindingName("other"), 7),
+                witness.bindings[1],
+            ),
+        )
+
+    incompatible_rule = _rule(
+        guard=OperandDomainGuard(
+            ArithmeticBindingName("right"), ArithmeticIntegerDomain.POSITIVE,
+        ),
+        result=ArithmeticTemplateConstant(56),
+    )
+    with pytest.raises(ValueError, match="expression differs from its exact rule template"):
+        from dataclasses import replace
+        replace(witness, rule=incompatible_rule)
 
 
 def test_rule_version_is_part_of_repertoire_identity() -> None:
