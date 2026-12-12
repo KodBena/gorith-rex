@@ -154,6 +154,12 @@ class CostedSumStrategy:
     strategy: SumStrategyPlan
     breakdown: ArithmeticStrategyCostBreakdown
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.strategy, SumStrategyPlan):
+            raise TypeError("costed sum strategy requires a SumStrategyPlan")
+        if not isinstance(self.breakdown, ArithmeticStrategyCostBreakdown):
+            raise TypeError("costed sum strategy requires an ArithmeticStrategyCostBreakdown")
+
 
 @dataclass(frozen=True, slots=True)
 class SumStrategyRankingComplete:
@@ -162,6 +168,8 @@ class SumStrategyRankingComplete:
     def __post_init__(self) -> None:
         if not isinstance(self.ranked, tuple) or not self.ranked:
             raise ValueError("complete sum-strategy ranking requires at least one candidate")
+        if any(not isinstance(item, CostedSumStrategy) for item in self.ranked):
+            raise TypeError("sum-strategy ranking contains an invalid item")
         _require_sorted_costs(tuple(
             (item.strategy.strategy_id, item.breakdown.total) for item in self.ranked
         ))
@@ -175,8 +183,12 @@ class SumStrategyRankingIncomplete:
     def __post_init__(self) -> None:
         if not isinstance(self.ranked, tuple):
             raise TypeError("incomplete sum-strategy ranking must contain an immutable tuple")
+        if any(not isinstance(item, CostedSumStrategy) for item in self.ranked):
+            raise TypeError("incomplete sum-strategy ranking contains an invalid item")
         if not isinstance(self.reasons, tuple) or not self.reasons:
             raise ValueError("incomplete sum-strategy ranking must preserve truncation reasons")
+        if any(not isinstance(reason, SumStrategyTruncationReason) for reason in self.reasons):
+            raise TypeError("incomplete sum-strategy ranking reasons must be typed")
         _require_sorted_costs(tuple(
             (item.strategy.strategy_id, item.breakdown.total) for item in self.ranked
         ))
@@ -190,6 +202,12 @@ class CostedMultiplicationProcedure:
     candidate: MultiplicationProcedureCandidate
     breakdown: ArithmeticStrategyCostBreakdown
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate, MultiplicationProcedureCandidate):
+            raise TypeError("costed multiplication procedure requires a typed candidate")
+        if not isinstance(self.breakdown, ArithmeticStrategyCostBreakdown):
+            raise TypeError("costed multiplication procedure requires a cost breakdown")
+
 
 @dataclass(frozen=True, slots=True)
 class MultiplicationStrategyRankingComplete:
@@ -198,6 +216,8 @@ class MultiplicationStrategyRankingComplete:
     def __post_init__(self) -> None:
         if not isinstance(self.ranked, tuple) or not self.ranked:
             raise ValueError("complete multiplication ranking requires at least one candidate")
+        if any(not isinstance(item, CostedMultiplicationProcedure) for item in self.ranked):
+            raise TypeError("multiplication ranking contains an invalid item")
         _require_sorted_costs(tuple(
             (item.candidate.strategy_id, item.breakdown.total) for item in self.ranked
         ))
@@ -211,8 +231,12 @@ class MultiplicationStrategyRankingIncomplete:
     def __post_init__(self) -> None:
         if not isinstance(self.ranked, tuple):
             raise TypeError("incomplete multiplication ranking must contain an immutable tuple")
+        if any(not isinstance(item, CostedMultiplicationProcedure) for item in self.ranked):
+            raise TypeError("incomplete multiplication ranking contains an invalid item")
         if not isinstance(self.reasons, tuple) or not self.reasons:
             raise ValueError("incomplete multiplication ranking must preserve truncation reasons")
+        if any(not isinstance(reason, MultiplicationTruncationReason) for reason in self.reasons):
+            raise TypeError("incomplete multiplication ranking reasons must be typed")
         _require_sorted_costs(tuple(
             (item.candidate.strategy_id, item.breakdown.total) for item in self.ranked
         ))
@@ -255,6 +279,10 @@ def price_multiplication_procedures(
     _validate_strategy_cost_model(cost_model)
     is_complete = isinstance(generation, MultiplicationGenerationComplete)
     candidates = generation.candidates
+    if not candidates:
+        if isinstance(generation, MultiplicationGenerationTruncated):
+            return MultiplicationStrategyRankingIncomplete((), generation.reasons)
+        raise ValueError("complete multiplication generation unexpectedly has no candidates")
     ranked = tuple(sorted(
         (
             CostedMultiplicationProcedure(

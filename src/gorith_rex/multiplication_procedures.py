@@ -432,6 +432,11 @@ class MultiplicationGenerationComplete:
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple) or not self.candidates:
             raise ValueError("complete multiplication generation requires at least one candidate")
+        if any(not isinstance(item, MultiplicationProcedureCandidate) for item in self.candidates):
+            raise TypeError("complete multiplication generation contains an invalid candidate")
+        identities = tuple(item.strategy_id for item in self.candidates)
+        if len(set(identities)) != len(identities):
+            raise ValueError("multiplication generation contains duplicate strategy identities")
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,6 +447,11 @@ class MultiplicationGenerationTruncated:
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple):
             raise TypeError("truncated multiplication candidates must be immutable")
+        if any(not isinstance(item, MultiplicationProcedureCandidate) for item in self.candidates):
+            raise TypeError("truncated multiplication generation contains an invalid candidate")
+        identities = tuple(item.strategy_id for item in self.candidates)
+        if len(set(identities)) != len(identities):
+            raise ValueError("multiplication generation contains duplicate strategy identities")
         if not isinstance(self.reasons, tuple) or not self.reasons:
             raise ValueError("truncated multiplication generation must name its truncation reason")
         if any(not isinstance(reason, MultiplicationTruncationReason) for reason in self.reasons):

@@ -12,7 +12,6 @@ from gorith_rex import (
     ArithmeticFluencyProfileId,
     ArithmeticFluencyProfileVersion,
     ArithmeticPersonId,
-    ArithmeticStrategyCostModel,
     ColumnAdditionExecution,
     ColumnAdditionTrace,
     Cost,
@@ -34,6 +33,7 @@ from gorith_rex import (
     ReliabilityInterval,
     SumAddend,
     SumAddendIdentity,
+    SumAddendLeaf,
     SumStrategyGenerationComplete,
     SumStrategyGenerationTruncated,
     SumStrategyLimits,
@@ -310,7 +310,7 @@ def test_sum_generation_bounds_are_explicit_and_never_report_complete() -> None:
 class DeterministicStrategyCosts:
     identity = "test-strategy-costs-v1"
 
-    def retrieval_cost(self, facts: tuple[MeasuredFactFluency, ...] | tuple[object, ...]) -> Cost:
+    def retrieval_cost(self, facts: tuple[object, ...]) -> Cost:
         return Cost.parse(len(facts))
 
     def procedure_execution_cost(
@@ -334,7 +334,7 @@ class DeterministicStrategyCosts:
 
 
 def _walk(root: object):
-    from gorith_rex import SumAddendLeaf, SumAdditionNode
+    from gorith_rex import SumAdditionNode
     if isinstance(root, SumAddendLeaf):
         return
     if isinstance(root, SumAdditionNode):

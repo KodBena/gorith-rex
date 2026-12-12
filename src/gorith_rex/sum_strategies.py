@@ -336,6 +336,11 @@ class SumStrategyGenerationComplete:
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple) or not self.candidates:
             raise ValueError("complete sum-strategy generation requires at least one candidate")
+        if any(not isinstance(item, SumStrategyPlan) for item in self.candidates):
+            raise TypeError("complete sum-strategy generation contains an invalid candidate")
+        identities = tuple(item.strategy_id for item in self.candidates)
+        if len(set(identities)) != len(identities):
+            raise ValueError("sum-strategy generation contains duplicate strategy identities")
         if type(self.pairs_examined) is not int or self.pairs_examined < 0:
             raise ValueError("sum pair-probe count must be non-negative")
 
@@ -349,6 +354,11 @@ class SumStrategyGenerationTruncated:
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple):
             raise TypeError("truncated sum-strategy candidates must be immutable")
+        if any(not isinstance(item, SumStrategyPlan) for item in self.candidates):
+            raise TypeError("truncated sum-strategy generation contains an invalid candidate")
+        identities = tuple(item.strategy_id for item in self.candidates)
+        if len(set(identities)) != len(identities):
+            raise ValueError("sum-strategy generation contains duplicate strategy identities")
         if type(self.pairs_examined) is not int or self.pairs_examined < 0:
             raise ValueError("sum pair-probe count must be non-negative")
         if not isinstance(self.reasons, tuple) or not self.reasons:
