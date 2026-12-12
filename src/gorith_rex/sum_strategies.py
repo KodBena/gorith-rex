@@ -575,13 +575,27 @@ def _sum_tree_identity(node: SumEvaluationNode) -> str:
     if isinstance(node, SumAddendLeaf):
         return f"leaf({node.addend.identity.value!r})"
     recognition = type(node.recognition).__name__
-    method = node.method.kind.value
-    operands = f"{node.method.left_operand},{node.method.right_operand}"
+    method = _addition_method_identity(node.method)
     return (
-        f"node[{recognition}|{method}|{operands}]("
+        f"node[{recognition}|{method}]("
         f"{_sum_tree_identity(node.left)},"
         f"{_sum_tree_identity(node.right)})"
     )
+
+
+def _addition_method_identity(method: AdditionMethod) -> str:
+    """Retain the complete nested method choice in a deterministic candidate id."""
+    if isinstance(method, DirectAdditionRetrieval):
+        return f"direct({method.left_operand},{method.right_operand})"
+    if isinstance(method, ColumnAdditionExecution):
+        return f"column({method.left_operand},{method.right_operand})"
+    if isinstance(method, NearDoubleAdditionExecution):
+        return (
+            f"near-double("
+            f"{_addition_method_identity(method.doubling)},"
+            f"{_addition_method_identity(method.increment)})"
+        )
+    raise TypeError("unknown addition method in sum strategy identity")
 
 
 def _evaluation_order(
