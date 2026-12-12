@@ -517,6 +517,12 @@ class SumStrategyGenerationComplete:
         identities = tuple(item.strategy_id for item in self.candidates)
         if len(set(identities)) != len(identities):
             raise ValueError("sum-strategy generation contains duplicate strategy identities")
+        for item in self.candidates:
+            if isinstance(item, TriangularFormulaStrategyPlan):
+                if item.selection.candidate_count != len(self.candidates):
+                    raise ValueError("triangular selection candidate count must match the generated set")
+                if not item.selection.candidate_generation_complete:
+                    raise ValueError("complete generation cannot contain incomplete triangular selection evidence")
         if type(self.pairs_examined) is not int or self.pairs_examined < 0:
             raise ValueError("sum pair-probe count must be non-negative")
 
@@ -535,6 +541,12 @@ class SumStrategyGenerationTruncated:
         identities = tuple(item.strategy_id for item in self.candidates)
         if len(set(identities)) != len(identities):
             raise ValueError("sum-strategy generation contains duplicate strategy identities")
+        for item in self.candidates:
+            if isinstance(item, TriangularFormulaStrategyPlan):
+                if item.selection.candidate_count != len(self.candidates):
+                    raise ValueError("triangular selection candidate count must match the generated set")
+                if item.selection.candidate_generation_complete:
+                    raise ValueError("truncated generation cannot contain complete triangular selection evidence")
         if type(self.pairs_examined) is not int or self.pairs_examined < 0:
             raise ValueError("sum pair-probe count must be non-negative")
         if not isinstance(self.reasons, tuple) or not self.reasons:
