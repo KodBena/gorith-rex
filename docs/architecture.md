@@ -558,3 +558,21 @@ may need, register the rule in an explicit catalogue, add a cost to each
 profile enabling it, and test applicability, refusal, exact value preservation,
 and composition. Update the rewrite-rule concordance in the same change. The
 optimizer should not need modification merely because a rule is added.
+
+## Non-associative human cost of n-ary arithmetic
+
+Associativity of integer addition or multiplication is a mathematical equivalence; it is not a human-cost equivalence. A reduction over an ordered collection of summands or factors must be represented by an explicit evaluation tree whose internal nodes retain their exact operands and selected arithmetic procedures.
+
+For example, the source terms 6, 5, and 4 can be evaluated as either:
+
+- `(6 + 5) + 4`: the first operation produces 11 and has a units-column carry;
+- `(6 + 4) + 5`: the first operation produces 10 without a carry.
+
+Both trees produce 15, but they expose different intermediate facts and procedure traces. The cost model must price every internal operation from that node's exact operands and profile evidence, then separately account for the selected pattern's recognition, selection, and reorganization where applicable. A list-level cost based only on the operand multiset, number of operators, or final value would erase this distinction and is not an admissible representation of human arithmetic effort.
+
+The new `SumStrategyPlan` therefore preserves original addend identities at leaves and exact binary addition methods at internal nodes. The current bounded generator explores expression-order left fold and one recognized source-pair grouping (complement-to-ten, double, or near-double); it does not claim exhaustive enumeration of all association trees or multi-pair partitions. Multiplication over a factor sequence requires the analogous source-identified product tree before reassociation can be priced honestly. Dot-product products must continue to be paired by stable `AxisId`; accumulation alternatives must preserve those source pairings.
+
+This operation-tree cost is distinct from rewrite cost. A rewrite application establishes mathematical equivalence; an evaluation tree specifies the human calculation. Do not charge a cognitive event twice merely because it can be described both as a rewrite and as an evaluation strategy.
+
+See [the arithmetic procedure integration work order](work-orders/arithmetic-procedure-cost-integration.md) for the staged terminal-cost integration, bounded candidate expansion, measurement projection, SPA acquisition, and eventual non-local search work.
+
