@@ -183,7 +183,9 @@ the duration of one search. `rewrite_cost` receives the complete
 `RewriteApplication`, including its typed witness. `primitive_cost` receives a
 `PrimitiveOperation` with operation kind, exact operands and result, plus an
 `OperationSite` containing expression path, optional `AxisId`, and optional
-vector side.
+vector side. The shared `expression_operations` function owns construction of
+the primitive-operation trace and its structural sites; legacy
+`expression_cost` prices that trace rather than reconstructing it independently.
 
 A dot product is interpreted as per-axis multiplications followed by additions
 in retained axis order. Shifted-vector component construction is exposed as a
@@ -281,7 +283,10 @@ re-evaluates the typed guard, rematerializes the exact template, and replays
 the operation trace. The rule cannot be cross-wired to a different source
 pattern or template while retaining a valid witness. A false guard simply makes a rule inapplicable; a template that
 cannot be materialized in its exact integer domain or fails the source identity
-is refused with a typed rejection reason.
+is refused with a typed rejection reason. Declarative witnesses obtain their
+operation trace from the same `expression_operations` contract as legacy
+expression costing; terminal Sum fallbacks use that trace as well, preserving
+the established right-term-index convention for each left-fold addition.
 
 The user's `ArithmeticStrategyRepertoire` is a distinct immutable declaration
 of available rule versions. Catalogue membership does not imply user
@@ -290,6 +295,13 @@ does not prove which strategy was used on a trial; and a candidate selected by
 the optimizer is not a verified observation of the person's actual method.
 Observed strategy is fallible evidence and may later be modelled as a latent
 variable with posterior uncertainty. Stage 1 does not perform that inference.
+
+The repertoire is a set of available rule versions, not a priority sequence.
+Construction canonicalizes its immutable tuple by stable rule ID and version
+before any bounded generation occurs. Thus authoring order cannot silently
+change which rule survives an inspection budget or produce different terminal
+prices under one model identity. A future priority policy must be a separate
+typed input and part of the cost-model identity.
 
 Candidate generation is scoped to one exact binary source operation. Both
 catalogue size and repertoire size are bounded at 256; per-invocation rule
