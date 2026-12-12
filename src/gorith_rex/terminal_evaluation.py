@@ -659,7 +659,9 @@ def _price_sum_operation(
         key=lambda item: (_alternative_cost(item).amount, _alternative_id(item)),
     ))
     if not ranked:
-        operations = _left_fold_operations(PrimitiveKind.ADDITION, operands, path)
+        operations = expression_operations(
+            Sum(tuple(IntegerLiteral(value) for value in operands)), path,
+        )
         _record_fallback(
             path,
             TerminalFallbackReason.CANDIDATE_GENERATION_EXHAUSTED,
