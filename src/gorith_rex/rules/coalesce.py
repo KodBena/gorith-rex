@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from ..domain import AxisId, DotProduct, Expression, IntegerLiteral, Product, ShiftedVector, Sum, VectorSum
 from ..expression import make_product, make_sum
 from .api import RuleCandidate
-from .provenance import whole_envelope_footprint
+from .provenance import (
+    ExpressionAddress,
+    LocalizedCorrespondence,
+    LocalizedFootprint,
+    VectorAxisAddress,
+    VectorRole,
+    whole_envelope_footprint,
+)
 
 from .witnesses import EqualCoefficientCoalescingWitness
 
@@ -52,6 +59,17 @@ class EqualCoefficientCoalescingRule:
                     if isinstance(expression.right, ShiftedVector)
                     else None
                 )
+                vector_sum_path = (0, 1) if remaining_axes else (1,)
+                coefficient_path = (0, 0) if remaining_axes else (0,)
+                grouped_sources = tuple(
+                    VectorAxisAddress((), role, axis)
+                    for axis in grouped_axes
+                    for role in (VectorRole.LEFT, VectorRole.RIGHT)
+                )
+                grouped_results = tuple(
+                    VectorAxisAddress(vector_sum_path, VectorRole.VECTOR, axis)
+                    for axis in grouped_axes
+                ) + (ExpressionAddress(coefficient_path),)
                 vector_candidates.append(RuleCandidate(
                     replacement,
                     f"Collect coefficient {coefficient} across axes "
@@ -59,7 +77,9 @@ class EqualCoefficientCoalescingRule:
                     EqualCoefficientCoalescingWitness(
                         coefficient, grouped_axes, remaining_axes, source_offset,
                     ),
-                    footprint=whole_envelope_footprint("Equal coefficient axes are aggregated into a scaled vector sum while remaining axes are retained as a separate dot product."),
+                    footprint=LocalizedFootprint((
+                        LocalizedCorrespondence(grouped_sources, grouped_results),
+                    )),
                 ))
             return tuple(vector_candidates)
 
