@@ -606,8 +606,8 @@ def test_repertoire_order_is_canonical_for_model_identity_and_bounded_pricing() 
 
     assert forward_result.decisions == reverse_result.decisions
     assert forward_result.cost == reverse_result.cost
-    forward_generation = forward_operation.generations[1]
-    reverse_generation = reverse_operation.generations[1]
+    forward_generation = forward_operation.candidate_generation[1]
+    reverse_generation = reverse_operation.candidate_generation[1]
     assert isinstance(forward_generation, ArithmeticStrategyGenerationTruncated)
     assert isinstance(reverse_generation, ArithmeticStrategyGenerationTruncated)
     assert forward_generation == reverse_generation
@@ -664,7 +664,7 @@ def test_sum_fallback_operation_sites_and_site_sensitive_prices_match_legacy_tra
     assert tuple(operation.site.expression_path for operation in terminal.primitive_operations) == (
         (1,), (2,),
     )
-    assert terminal.primitive_operations == legacy_base.operations == terminal_base.operations
+    assert terminal.primitive_operations == tuple(legacy_base.operations) == tuple(terminal_base.operations)
     assert terminal.primitive_operations == canonical_trace
     assert terminal.breakdown.legacy_primitive_operations == legacy_cost == Cost.parse(23)
 

@@ -294,13 +294,13 @@ def expression_operations(
     if isinstance(expression, (IntegerLiteral, TriangularNumber)):
         return ()
     if isinstance(expression, VectorSum):
-        operations: list[PrimitiveOperation] = []
+        vector_operations: list[PrimitiveOperation] = []
         vector_accumulator: int | None = None
         for component in expression.vector.components:
             value = component.value
             if isinstance(expression.vector, ShiftedVector) and expression.vector.offset != 0:
                 base_value = expression.vector.base.value_at(component.axis)
-                operations.append(PrimitiveOperation(
+                vector_operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (base_value, expression.vector.offset),
                     value,
@@ -310,21 +310,21 @@ def expression_operations(
                 vector_accumulator = value
             else:
                 result = vector_accumulator + value
-                operations.append(PrimitiveOperation(
+                vector_operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (vector_accumulator, value),
                     result,
                     OperationSite(path, component.axis, VectorOperandSide.VECTOR),
                 ))
                 vector_accumulator = result
-        return tuple(operations)
+        return tuple(vector_operations)
     if isinstance(expression, DotProduct):
-        operations: list[PrimitiveOperation] = []
+        dot_operations: list[PrimitiveOperation] = []
         dot_accumulator: int | None = None
         for axis, left, right in expression.axis_pairs:
             if isinstance(expression.left, ShiftedVector) and expression.left.offset != 0:
                 base_value = expression.left.base.value_at(axis)
-                operations.append(PrimitiveOperation(
+                dot_operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (base_value, expression.left.offset),
                     left,
@@ -332,14 +332,14 @@ def expression_operations(
                 ))
             if isinstance(expression.right, ShiftedVector) and expression.right.offset != 0:
                 base_value = expression.right.base.value_at(axis)
-                operations.append(PrimitiveOperation(
+                dot_operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (base_value, expression.right.offset),
                     right,
                     OperationSite(path, axis, VectorOperandSide.RIGHT),
                 ))
             product_value = left * right
-            operations.append(PrimitiveOperation(
+            dot_operations.append(PrimitiveOperation(
                 PrimitiveKind.MULTIPLICATION,
                 (left, right),
                 product_value,
@@ -347,7 +347,7 @@ def expression_operations(
             ))
             if dot_accumulator is not None:
                 result = dot_accumulator + product_value
-                operations.append(PrimitiveOperation(
+                dot_operations.append(PrimitiveOperation(
                     PrimitiveKind.ADDITION,
                     (dot_accumulator, product_value),
                     result,
@@ -356,23 +356,23 @@ def expression_operations(
                 dot_accumulator = result
             else:
                 dot_accumulator = product_value
-        return tuple(operations)
+        return tuple(dot_operations)
     if isinstance(expression, Sum):
         first_term = expression.terms[0]
         sum_accumulator = expression_value(first_term)
-        operations = list(expression_operations(first_term, path + (0,)))
+        sum_operations = list(expression_operations(first_term, path + (0,)))
         for index, term in enumerate(expression.terms[1:], start=1):
-            operations.extend(expression_operations(term, path + (index,)))
+            sum_operations.extend(expression_operations(term, path + (index,)))
             value = expression_value(term)
             result = sum_accumulator + value
-            operations.append(PrimitiveOperation(
+            sum_operations.append(PrimitiveOperation(
                 PrimitiveKind.ADDITION,
                 (sum_accumulator, value),
                 result,
                 OperationSite(path + (index,)),
             ))
             sum_accumulator = result
-        return tuple(operations)
+        return tuple(sum_operations)
     if isinstance(expression, Difference):
         left = expression_value(expression.minuend)
         right = expression_value(expression.subtrahend)
