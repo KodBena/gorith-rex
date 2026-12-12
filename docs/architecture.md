@@ -246,6 +246,56 @@ make memory- or derivation-history-dependent costs admissible to the rewrite
 search: `NON_LOCAL` models remain refused until the state, dominance, and
 pruning contracts below support them.
 
+## Arithmetic procedure and evaluation-strategy layer
+
+The arithmetic fluency types are consumed by a separate evaluation-procedure
+layer. A procedure is not a mathematical expression rewrite: the expression
+and its derivation continue to answer *why the transformation is equivalent*;
+a `SumStrategyPlan` or `MultiplicationProcedureCandidate` records *how a
+person may execute the arithmetic*. Candidate plans are immutable and replay
+to the exact source value.
+
+Addition exposes distinct direct fact retrieval, verified column addition, and
+near-double composition. A procedural-only fluency lookup suppresses direct
+retrieval for that fact; the column procedure remains available and retains
+the typed status of each digit fact. A near-double route composes the double
+and increment as two independently checked addition methods.
+
+Multiplication generation compares direct retrieval with a bounded collection
+of exact routes: one-factor increment, doubling an even factor, repeated
+addition, and the zero / identity cases. A derived-fact route requires the
+subfact to have a retrievable measured or explicitly estimated fluency entry;
+the target itself need not be directly retrievable. Recognition evidence is
+checked against the procedure it accompanies. Repeated addition is bounded by
+its repetition count, and candidate exhaustion is returned as a typed
+incomplete result.
+
+An n-term sum retains one stable identity per original addend. Evaluation trees
+retain those identities at their leaves, and the regrouping witness carries the
+original order, actual evaluation order, and selected pair. The initial
+candidate family compares expression-order left fold with one recognized
+source pair grouped first: units complements to ten, doubles, and near-doubles.
+Pair probes and final procedure candidates have independent deterministic
+bounds. Too many source terms, exhausted pair probes, or exhausted candidate
+budgets produce a typed truncated result, never a result labelled complete.
+Candidate expansion is lazy under the candidate budget.
+
+`ArithmeticStrategyCostModel` is an injected immutable policy. It prices
+retrieval observations, procedure/carry execution, pattern recognition,
+candidate selection, reorganization, and working-memory occupancy separately.
+The resulting breakdown is inspectable and rankings retain whether candidate
+generation was complete. No strategy cost coefficients are guessed or added to
+the provisional rewrite `CostProfile`.
+
+The current procedure set is an explicit initial catalogue, not a claim that
+people use one universal method. Triangular-sequence recognition, compensation,
+place-value transformations, larger/multi-pair associations, strategy
+self-report calibration, and latent strategy inference remain additional
+obligations. Until suitable observations and a separate inference contract
+exist, time / accuracy observations are not converted into asserted strategy
+labels. These costs remain outside the rewrite optimizer's expression-only
+frontier; non-local search remains refused.
+
 ## The teacher objective and the cost components it requires
 
 The optimizer is a teacher: it should present the derivation that is cheapest

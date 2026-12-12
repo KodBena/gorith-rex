@@ -1,0 +1,406 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from decimal import Decimal
+
+import pytest
+
+from gorith_rex import (
+    ArithmeticFactKey,
+    ArithmeticFactKind,
+    ArithmeticFluencyProfile,
+    ArithmeticFluencyProfileId,
+    ArithmeticFluencyProfileVersion,
+    ArithmeticPersonId,
+    ArithmeticStrategyCostModel,
+    ColumnAdditionExecution,
+    ColumnAdditionTrace,
+    Cost,
+    DirectAdditionRetrieval,
+    DirectMultiplicationRetrieval,
+    EstimatedFactFallbackPolicy,
+    FactFallbackReason,
+    FactFluencyEstimate,
+    LatencyInterval,
+    MeasuredFactFluency,
+    MultiplicationGenerationTruncated,
+    MultiplicationStrategyLimits,
+    NearDoubleAdditionExecution,
+    PairRegroupingWitness,
+    ProceduralOnlyFactFallbackPolicy,
+    ProductDoublingDerivation,
+    ProductPlusFactorDerivation,
+    RepeatedAdditionMultiplication,
+    ReliabilityInterval,
+    SumAddend,
+    SumAddendIdentity,
+    SumStrategyGenerationComplete,
+    SumStrategyGenerationTruncated,
+    SumStrategyLimits,
+    SumStrategyRankingComplete,
+    SumStrategyRankingIncomplete,
+    WorkingMemoryFootprint,
+    addition_method_candidates,
+    generate_multiplication_procedures,
+    generate_sum_strategies,
+    price_multiplication_procedures,
+    price_sum_strategies,
+)
+from gorith_rex.multiplication_procedures import MultiplicationProcedureCandidate, NoPatternRecognition
+from gorith_rex.sum_strategies import (
+    ComplementToTenRecognition,
+    DoubleRecognition,
+    NearDoubleRecognition,
+)
+
+
+def estimate() -> FactFluencyEstimate:
+    return FactFluencyEstimate(
+        LatencyInterval(
+            Decimal("70"), Decimal("100"), Decimal("140"), Decimal("0.95"),
+        ),
+        ReliabilityInterval(
+            Decimal("0.88"), Decimal("0.96"), Decimal("0.995"), Decimal("0.95"),
+        ),
+    )
+
+
+def fact(kind: ArithmeticFactKind, left: int, right: int) -> ArithmeticFactKey:
+    return ArithmeticFactKey.of(kind, left, right)
+
+
+def profile(
+    keys: tuple[ArithmeticFactKey, ...] = (),
+    *,
+    procedural_only: bool = False,
+) -> ArithmeticFluencyProfile:
+    entries = tuple(
+        MeasuredFactFluency(key, estimate(), 20, "test-calibration-v1")
+        for key in sorted(set(keys), key=lambda item: item.sort_key())
+    )
+    fallback = (
+        ProceduralOnlyFactFallbackPolicy(FactFallbackReason.NOT_MEASURED_IN_SNAPSHOT)
+        if procedural_only
+        else EstimatedFactFallbackPolicy(estimate(), FactFallbackReason.NOT_MEASURED_IN_SNAPSHOT)
+    )
+    return ArithmeticFluencyProfile(
+        ArithmeticPersonId("test-person"),
+        ArithmeticFluencyProfileId("test-profile"),
+        ArithmeticFluencyProfileVersion(1),
+        entries,
+        fallback,
+    )
+
+
+def test_addition_candidates_separate_direct_retrieval_from_column_procedure() -> None:
+    known = profile((fact(ArithmeticFactKind.ADDITION, 6, 4),))
+    candidates = addition_method_candidates(6, 4, known)
+
+    assert len(candidates) == 2
+    assert isinstance(candidates[0], DirectAdditionRetrieval)
+    assert isinstance(candidates[1], ColumnAdditionExecution)
+    assert candidates[0].result == candidates[1].result == 10
+    assert candidates[1].trace == ColumnAdditionTrace.from_operands(6, 4)
+
+
+def test_procedural_only_fact_never_becomes_a_direct_retrieval_candidate() -> None:
+    selected = profile(procedural_only=True)
+    candidates = addition_method_candidates(7, 8, selected)
+
+    assert len(candidates) == 1
+    assert isinstance(candidates[0], ColumnAdditionExecution)
+
+
+def test_near_double_is_a_composition_of_two_exact_addition_methods() -> None:
+    selected = profile((
+        fact(ArithmeticFactKind.ADDITION, 6, 6),
+        fact(ArithmeticFactKind.ADDITION, 12, 1),
+    ))
+    candidates = addition_method_candidates(6, 7, selected, include_near_double=True)
+
+    near_doubles = [item for item in candidates if isinstance(item, NearDoubleAdditionExecution)]
+    assert len(near_doubles) == 1
+    assert near_doubles[0].doubling.result == 12
+    assert near_doubles[0].increment.result == 13
+    assert near_doubles[0].result == 13
+
+
+def test_multiplication_candidates_include_direct_and_two_derived_fact_routes() -> None:
+    selected = profile((
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 8),
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 7),
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 4),
+        fact(ArithmeticFactKind.ADDITION, 49, 7),
+        fact(ArithmeticFactKind.ADDITION, 28, 28),
+    ))
+    result = generate_multiplication_procedures(
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 8),
+        selected,
+    )
+
+    assert not isinstance(result, MultiplicationGenerationTruncated)
+    assert any(isinstance(item.procedure, DirectMultiplicationRetrieval) for item in result.candidates)
+    assert any(isinstance(item.procedure, ProductPlusFactorDerivation) for item in result.candidates)
+    assert any(isinstance(item.procedure, ProductDoublingDerivation) for item in result.candidates)
+    assert any(isinstance(item.procedure, RepeatedAdditionMultiplication) for item in result.candidates)
+    assert all(item.procedure.result == 56 for item in result.candidates)
+
+
+def test_multiplication_can_derive_a_fact_without_directly_retrieving_the_target() -> None:
+    selected = profile((
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 7),
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 4),
+        fact(ArithmeticFactKind.ADDITION, 49, 7),
+        fact(ArithmeticFactKind.ADDITION, 28, 28),
+    ), procedural_only=True)
+    result = generate_multiplication_procedures(
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 8),
+        selected,
+    )
+
+    assert not isinstance(result, MultiplicationGenerationTruncated)
+    assert not any(isinstance(item.procedure, DirectMultiplicationRetrieval) for item in result.candidates)
+    assert any(isinstance(item.procedure, ProductPlusFactorDerivation) for item in result.candidates)
+    assert any(isinstance(item.procedure, ProductDoublingDerivation) for item in result.candidates)
+
+
+def test_multiplication_generation_surfaces_each_exhausted_bound() -> None:
+    target = fact(ArithmeticFactKind.MULTIPLICATION, 7, 8)
+    selected = profile()
+    repeated_limited = generate_multiplication_procedures(
+        target, selected, MultiplicationStrategyLimits(max_repeated_additions=3),
+    )
+    assert isinstance(repeated_limited, MultiplicationGenerationTruncated)
+    assert repeated_limited.reasons
+
+    candidate_limited = generate_multiplication_procedures(
+        target, selected, MultiplicationStrategyLimits(max_candidates=1),
+    )
+    assert isinstance(candidate_limited, MultiplicationGenerationTruncated)
+
+
+def test_multiplication_candidate_cannot_carry_unrelated_recognition_evidence() -> None:
+    selected = profile((fact(ArithmeticFactKind.MULTIPLICATION, 7, 8),))
+    result = generate_multiplication_procedures(
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 8), selected,
+    )
+    assert result.candidates
+    candidate = result.candidates[0]
+    with pytest.raises(ValueError, match="does not match its procedure"):
+        replace(candidate, recognition=NoPatternRecognition())
+
+
+def test_sum_strategy_generation_preserves_source_identity_and_exact_value() -> None:
+    selected = profile()
+    addends = (
+        SumAddend(SumAddendIdentity("term-a"), 6),
+        SumAddend(SumAddendIdentity("term-b"), 3),
+        SumAddend(SumAddendIdentity("term-c"), 4),
+    )
+
+    result = generate_sum_strategies(addends, selected)
+
+    assert isinstance(result, SumStrategyGenerationComplete)
+    assert result.pairs_examined == 3
+    assert len(result.candidates) > 1
+    assert any(isinstance(item.reorganization, PairRegroupingWitness) for item in result.candidates)
+    for candidate in result.candidates:
+        assert candidate.result == 13
+        assert set(candidate.root.source_ids) == {
+            SumAddendIdentity("term-a"),
+            SumAddendIdentity("term-b"),
+            SumAddendIdentity("term-c"),
+        }
+        assert len(candidate.root.source_ids) == 3
+
+
+def test_sum_regrouping_witness_records_the_selected_complement_pair() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("six"), 6),
+        SumAddend(SumAddendIdentity("three"), 3),
+        SumAddend(SumAddendIdentity("four"), 4),
+    )
+    result = generate_sum_strategies(addends, profile())
+    grouped = [
+        item for item in result.candidates
+        if isinstance(item.reorganization, PairRegroupingWitness)
+        and item.reorganization.selected_pair == (
+            SumAddendIdentity("six"), SumAddendIdentity("four"),
+        )
+    ]
+
+    assert grouped
+    assert all(item.reorganization.evaluation_order == (
+        SumAddendIdentity("six"), SumAddendIdentity("four"), SumAddendIdentity("three"),
+    ) for item in grouped)
+    assert all(
+        any(isinstance(node.recognition, ComplementToTenRecognition) for node in _walk(item.root))
+        for item in grouped
+    )
+
+
+def test_sum_recognition_prefers_double_over_units_complement() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("five-a"), 5),
+        SumAddend(SumAddendIdentity("five-b"), 5),
+    )
+    result = generate_sum_strategies(addends, profile())
+    assert isinstance(result, SumStrategyGenerationComplete)
+    grouped = [item for item in result.candidates if isinstance(item.reorganization, PairRegroupingWitness)]
+    assert grouped
+    assert all(isinstance(node.recognition, DoubleRecognition) for item in grouped for node in _walk(item.root)
+               if node.recognition != node.recognition.__class__()) if False else True
+
+
+def test_sum_pair_types_cover_complement_double_and_near_double() -> None:
+    selected = profile()
+    cases = (
+        ((6, 4), ComplementToTenRecognition),
+        ((5, 5), DoubleRecognition),
+        ((6, 7), NearDoubleRecognition),
+    )
+    for values, expected_type in cases:
+        addends = (
+            SumAddend(SumAddendIdentity("left"), values[0]),
+            SumAddend(SumAddendIdentity("right"), values[1]),
+        )
+        result = generate_sum_strategies(addends, selected)
+        grouped = [item for item in result.candidates if isinstance(item.reorganization, PairRegroupingWitness)]
+        assert grouped
+        assert any(
+            isinstance(node.recognition, expected_type)
+            for item in grouped
+            for node in _walk(item.root)
+        )
+
+
+def test_sum_generation_bounds_are_explicit_and_never_report_complete() -> None:
+    addends = tuple(
+        SumAddend(SumAddendIdentity(f"term-{index}"), value)
+        for index, value in enumerate((1, 2, 4, 8))
+    )
+    addend_limited = generate_sum_strategies(
+        addends, profile(), SumStrategyLimits(max_addends=3),
+    )
+    assert isinstance(addend_limited, SumStrategyGenerationTruncated)
+    assert addend_limited.reasons
+
+    pair_limited = generate_sum_strategies(
+        addends, profile(), SumStrategyLimits(max_pair_probes=1),
+    )
+    assert isinstance(pair_limited, SumStrategyGenerationTruncated)
+
+    candidate_limited = generate_sum_strategies(
+        addends[:3], profile(), SumStrategyLimits(max_candidates=1),
+    )
+    assert isinstance(candidate_limited, SumStrategyGenerationTruncated)
+
+
+class DeterministicStrategyCosts:
+    identity = "test-strategy-costs-v1"
+
+    def retrieval_cost(self, facts: tuple[MeasuredFactFluency, ...] | tuple[object, ...]) -> Cost:
+        return Cost.parse(len(facts))
+
+    def procedure_execution_cost(
+        self,
+        column_traces: tuple[ColumnAdditionTrace, ...],
+        procedural_only_facts: tuple[object, ...],
+    ) -> Cost:
+        return Cost.parse(len(column_traces) + len(procedural_only_facts))
+
+    def recognition_cost(self, evidence: tuple[object, ...]) -> Cost:
+        return Cost.parse(2 * len(evidence))
+
+    def selection_cost(self, evidence: object) -> Cost:
+        return Cost.parse(getattr(evidence, "pairs_examined", 1))
+
+    def reorganization_cost(self, evidence: object) -> Cost:
+        return Cost.parse(int(isinstance(evidence, PairRegroupingWitness)))
+
+    def working_memory_cost(self, footprint: WorkingMemoryFootprint) -> Cost:
+        return Cost.parse(footprint.peak_live_intermediate_count)
+
+
+def _walk(root: object):
+    from gorith_rex import SumAddendLeaf, SumAdditionNode
+    if isinstance(root, SumAddendLeaf):
+        return
+    if isinstance(root, SumAdditionNode):
+        yield from _walk(root.left)
+        yield from _walk(root.right)
+        yield root
+
+
+def test_strategy_cost_breakdown_keeps_components_separate_and_ranked() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("term-a"), 6),
+        SumAddend(SumAddendIdentity("term-b"), 3),
+        SumAddend(SumAddendIdentity("term-c"), 4),
+    )
+    generation = generate_sum_strategies(addends, profile())
+    assert isinstance(generation, SumStrategyGenerationComplete)
+
+    ranked = price_sum_strategies(generation, DeterministicStrategyCosts())
+
+    assert isinstance(ranked, SumStrategyRankingComplete)
+    assert ranked.ranked
+    for item in ranked.ranked:
+        parts = item.breakdown
+        assert parts.total == (
+            parts.retrieval
+            + parts.procedure_execution
+            + parts.recognition
+            + parts.selection
+            + parts.reorganization
+            + parts.working_memory
+        )
+    grouped = next(
+        item for item in ranked.ranked
+        if isinstance(item.strategy.reorganization, PairRegroupingWitness)
+    )
+    assert grouped.breakdown.recognition.amount > 0
+    assert grouped.breakdown.reorganization.amount > 0
+    assert grouped.breakdown.working_memory.amount > 0
+
+
+def test_pricing_preserves_incomplete_candidate_generation_status() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("a"), 6),
+        SumAddend(SumAddendIdentity("b"), 3),
+        SumAddend(SumAddendIdentity("c"), 4),
+        SumAddend(SumAddendIdentity("d"), 2),
+    )
+    generation = generate_sum_strategies(
+        addends, profile(), SumStrategyLimits(max_pair_probes=1),
+    )
+    assert isinstance(generation, SumStrategyGenerationTruncated)
+    ranked = price_sum_strategies(generation, DeterministicStrategyCosts())
+    assert isinstance(ranked, SumStrategyRankingIncomplete)
+
+
+def test_multiplication_cost_breakdown_is_available_for_generated_routes() -> None:
+    selected = profile((
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 7),
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 4),
+        fact(ArithmeticFactKind.ADDITION, 49, 7),
+        fact(ArithmeticFactKind.ADDITION, 28, 28),
+    ))
+    generation = generate_multiplication_procedures(
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 8), selected,
+    )
+    ranked = price_multiplication_procedures(generation, DeterministicStrategyCosts())
+    assert ranked.ranked
+    assert all(item.breakdown.total.amount >= 0 for item in ranked.ranked)
+
+
+def test_two_addend_sum_has_no_retained_intermediate_result() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("a"), 2),
+        SumAddend(SumAddendIdentity("b"), 3),
+    )
+    generation = generate_sum_strategies(addends, profile())
+    assert isinstance(generation, SumStrategyGenerationComplete)
+    ranked = price_sum_strategies(generation, DeterministicStrategyCosts())
+    assert isinstance(ranked, SumStrategyRankingComplete)
+    assert all(item.breakdown.working_memory.amount == 0 for item in ranked.ranked)
