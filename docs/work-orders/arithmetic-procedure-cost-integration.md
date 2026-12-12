@@ -1,6 +1,6 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: Stage 0 complete; Stage 1 active implementation  
+Status: Stages 0 and 1 complete; subsequent roadmap stages not started  
 Implementation branch: `feat/20-terminal-arithmetic-cost-composition`  
 Base: `ce054f89c1e7b27d8af9e4d2308226470b69155a` (gorith-rex main after PR #19 merge)  
 Umbrella: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
@@ -137,12 +137,54 @@ Composite task measurements remain composite. In particular, dot-product latency
 **Completed in the current implementation branch.** The canonical contract is `docs/architecture.md` §"User-authored arithmetic strategy
 contract"; implementation is `src/gorith_rex/strategy_catalogue.py`.
 The public contract includes versioned rule identity, typed bindings and
-guards, closed exact procedure templates, replay witnesses, a distinct
-user repertoire, and bounded generation with explicit rejection/truncation.
-No text parser, authoring UI, arbitrary expression evaluator, or statistical
-strategy inference is part of this stage.
+guards, closed exact procedure templates, replay witnesses that retain and
+revalidate the exact rule definition, a distinct user repertoire, and bounded
+generation with explicit rejection/truncation. No text parser, authoring UI,
+arbitrary expression evaluator, or statistical strategy inference is part of
+this stage.
 
 ### Stage 1 — integrate typed strategy candidates into terminal evaluation
+
+**Completed in this branch.** The implementation is owned by
+`src/gorith_rex/terminal_evaluation.py`, composed with the existing
+`src/gorith_rex/strategy_costs.py`, and integrated through the optimizer's
+existing terminal-price boundary.
+
+- `ProcedureAwareCostModel` is an explicit adapter, not an optional
+  `CostModel` hook. It delegates rewrite prices unchanged; for verified
+  addition/multiplication candidates, the selected procedure cost replaces
+  that operation's legacy primitive charge. Its primitive callback refuses
+  those two operation kinds. Unsupported operations and explicit fallbacks
+  retain the base model's primitive prices. Existing direct `CostModel`
+  implementations are unchanged.
+- The terminal result retains the exact expression and `EvaluationPlan`,
+  typed person/profile ID/version, cost-model identities, exact value,
+  per-operation `OperationSite`, all priced alternatives, selected typed
+  procedure/tree, component breakdown, and candidate-generation completeness
+  or truncation evidence.
+- The integrated candidate family is limited to PR #19's binary addition and
+  multiplication procedures, its existing bounded sum-tree candidates, and
+  the Stage 0 repertoire-enabled typed strategy rules. It does not enumerate
+  arbitrary sum associations or multi-factor product trees.
+- Dot-product factors and accumulations are priced at their actual operands
+  and retain stable `AxisId` sites. Component fact fluencies are used only
+  where present in the profile; composite dot-product latency is not
+  decomposed into primitive multiplication/addition fluencies.
+- The adapter intentionally declares no cost locality, so locality-dependent
+  pruning/replacement shortcuts are disabled and terminal cost is recomputed
+  for each expression. A base model declaring `NON_LOCAL` is refused.
+  Candidate-local strategy-tree working memory is not represented as global
+  `EvaluationPlan` liveness/scheduling cost.
+- The packaged provisional cost profile is unchanged. No Gorith runtime
+  dependency, measurement projection, statistical fitting, or native kernel
+  implementation was added; the native backend continues to decline models
+  other than its supported flat `CostProfile`.
+
+Verification: [GitHub Actions run 49030340368](https://github.com/KodBena/gorith-rex/actions/runs/49030340368)
+on Python 3.14 completed successfully: 259 tests passed in 65.57s; strict
+mypy reported no issues in 41 source files; C11 ABI verification, installed
+wheel verification, native build, end-to-end Python/native parity-and-timing
+benchmark, and the separate ASan/UBSan native differential job all passed.
 
 Define a typed terminal-evaluation contract that can represent:
 
@@ -161,7 +203,7 @@ Required behavioral examples:
 
 - 37 + 58: compare direct retrieval with a verified column-addition trace, showing the exact carry evidence and separate fact/procedure contributions.
 - 7 × 8: compare direct retrieval against at least one valid derived-fact route when its subfacts are retrievable under the profile; procedural-only evidence must forbid direct retrieval.
-- sum(6,5,4): compare (6+5)+4 against (6+4)+5. Ensure the first intermediate 6+5 carries while 6+4 does not, and demonstrate that the model can rank them differently for reasons attributable to their typed procedure traces, recognition/selection, and reorganization evidence.
+- sum(6,5,4): compare (6+5)+4 against (6+4)+5. Preserve the conventional decimal traces: 6+5 has units total 11, result digit 1, outgoing carry 1; 6+4 has units total 10, result digit 0, outgoing carry 1. Distinguish their costs using the actual digit operations and separately typed complement recognition, selection, and reorganization evidence.
 - A multi-digit n-term sum: verify that the cost follows the actual intermediate operands at each node, rather than a precomputed cost attached to the original operand list.
 - A composite dot product: preserve axis pairing and distinguish the composite measured task from primitive-operation fluencies.
 
