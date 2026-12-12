@@ -206,6 +206,46 @@ but does not yet assign a separate cost to working-memory occupancy or task
 scheduling. Those are future interpretations of preserved structure, not
 claims already covered by the current objective.
 
+## Arithmetic fluency snapshots and verified procedures
+
+`ArithmeticFluencyProfile` is an immutable calibration snapshot bound to an
+opaque person identity, a stable profile identity, and a positive version.
+One optimization run must retain one snapshot; new observations produce a
+later version rather than mutating the profile under an active search.
+
+`ArithmeticFactKey` gives each binary fact one canonical identity.
+Addition and multiplication normalize operand order because they are
+commutative; subtraction and exact division preserve order. Exact-division
+keys reject zero denominators and non-integral results. Profiles contain
+item-specific measured entries in canonical order, with duplicate keys
+rejected.
+
+A measured entry keeps retrieval latency and correctness reliability as
+separate uncertainty intervals, together with sample count and calibration
+provenance. Lookup of an absent fact returns a typed fallback result. A profile
+must choose either an explicit uncertain fallback estimate or a
+procedural-only disposition; absence is never interpreted as a memorized /
+not-memorized boolean, a fabricated measurement, or an untagged null. This
+supports individual facts differing within one person's profile while keeping
+unmeasured items honest.
+
+`ColumnAdditionTrace` is a candidate mental procedure, not a universal
+assumption about how a person adds. Its least-significant-first columns expose
+both input digits, incoming carry, column total, result digit, and outgoing
+carry. Each column validates its local arithmetic, and the complete trace is
+recomputed from the exact non-negative operands and checked by replay. A
+consumer can therefore price digit-fact retrieval, carry creation, and carry
+propagation without reconstructing the evidence from a scalar operation.
+
+These types record the current-state observations and one exact procedural
+witness; they do not yet infer a latent strategy, select among procedures, or
+map latency / correctness to the optimizer's relative-effort unit. That
+projection and the strategy-selection contract must be explicit and versioned.
+The packaged cost table remains provisional and unchanged. These types do not
+make memory- or derivation-history-dependent costs admissible to the rewrite
+search: `NON_LOCAL` models remain refused until the state, dominance, and
+pruning contracts below support them.
+
 ## The teacher objective and the cost components it requires
 
 The optimizer is a teacher: it should present the derivation that is cheapest
