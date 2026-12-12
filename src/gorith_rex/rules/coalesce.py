@@ -59,17 +59,14 @@ class EqualCoefficientCoalescingRule:
                     if isinstance(expression.right, ShiftedVector)
                     else None
                 )
-                vector_sum_path = (0, 1) if remaining_axes else (1,)
-                coefficient_path = (0, 0) if remaining_axes else (0,)
                 grouped_sources = tuple(
                     VectorAxisAddress((), role, axis)
                     for axis in grouped_axes
                     for role in (VectorRole.LEFT, VectorRole.RIGHT)
                 )
-                grouped_results = tuple(
-                    VectorAxisAddress(vector_sum_path, VectorRole.VECTOR, axis)
-                    for axis in grouped_axes
-                ) + (ExpressionAddress(coefficient_path),)
+                # All grouped source pairs coalesce into one Product expression.
+                # Mark that aggregate once; component marks would fragment its result.
+                grouped_result = ExpressionAddress((0,) if remaining_axes else ())
                 vector_candidates.append(RuleCandidate(
                     replacement,
                     f"Collect coefficient {coefficient} across axes "
@@ -78,7 +75,7 @@ class EqualCoefficientCoalescingRule:
                         coefficient, grouped_axes, remaining_axes, source_offset,
                     ),
                     footprint=LocalizedFootprint((
-                        LocalizedCorrespondence(grouped_sources, grouped_results),
+                        LocalizedCorrespondence(grouped_sources, (grouped_result,)),
                     )),
                 ))
             return tuple(vector_candidates)
