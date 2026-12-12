@@ -241,6 +241,14 @@ class EstimatedFallbackFact:
     estimate: FactFluencyEstimate
     reason: FactFallbackReason
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.key, ArithmeticFactKey):
+            raise TypeError("estimated fallback fact requires an ArithmeticFactKey")
+        if not isinstance(self.estimate, FactFluencyEstimate):
+            raise TypeError("estimated fallback fact requires a FactFluencyEstimate")
+        if not isinstance(self.reason, FactFallbackReason):
+            raise TypeError("estimated fallback fact requires a FactFallbackReason")
+
 
 @dataclass(frozen=True, slots=True)
 class ProceduralOnlyFact:
@@ -248,6 +256,12 @@ class ProceduralOnlyFact:
 
     key: ArithmeticFactKey
     reason: FactFallbackReason
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.key, ArithmeticFactKey):
+            raise TypeError("procedural-only fact requires an ArithmeticFactKey")
+        if not isinstance(self.reason, FactFallbackReason):
+            raise TypeError("procedural-only fact requires a FactFallbackReason")
 
 
 FactFluencyLookup: TypeAlias = MeasuredFactFluency | EstimatedFallbackFact | ProceduralOnlyFact

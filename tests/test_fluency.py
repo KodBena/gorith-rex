@@ -175,9 +175,12 @@ def test_column_addition_trace_includes_one_column_for_zero_plus_zero() -> None:
 
 def test_column_addition_trace_rejects_tampered_or_incomplete_evidence() -> None:
     trace = ColumnAdditionTrace.from_operands(89, 11)
-    tampered_first = replace(trace.columns[0], result_digit=1)
     with pytest.raises(ValueError, match="result digit"):
-        ColumnAdditionTrace(89, 11, (tampered_first, *trace.columns[1:]))
+        replace(trace.columns[0], result_digit=1)
+    # This alternative is locally valid arithmetic but not evidence for 89 + 11.
+    inconsistent_first = ColumnAdditionColumn(0, 8, 2, 0, 10, 0, 1)
+    with pytest.raises(ValueError, match="exact operands"):
+        ColumnAdditionTrace(89, 11, (inconsistent_first, *trace.columns[1:]))
     with pytest.raises(ValueError, match="exact operands"):
         ColumnAdditionTrace(89, 11, trace.columns[:-1])
 
