@@ -370,19 +370,21 @@ Global plan-wide and history-dependent search costs remain refused.
 
 ## Procedure-aware terminal evaluation
 
-`ProcedureAwareCostModel` is an explicit adapter that composes the existing
-rewrite-cost contract with a versioned arithmetic-fluency snapshot and the
-separate arithmetic-strategy catalogues. It is not an optional method added to
-`CostModel`, so the absence of a hook cannot silently change the objective.
+`ProcedureAwareCostModel` is a distinct optimizer model variant.
+The common `RewriteCostModel` protocol owns rewrite-edge pricing; legacy
+`CostModel` extends it with primitive-operation pricing. The optimizer accepts
+an explicit union of legacy `CostModel` and `ProcedureAwareCostModel`. The
+procedure-aware variant does not implement `CostModel` or expose
+`primitive_cost`, so it cannot be passed to the legacy `expression_cost`
+interpreter and silently omit terminal strategy costs. No optional terminal
+hook is added to the legacy protocol.
 
 For a supported binary addition or multiplication, the selected verified
 procedure cost **replaces** the base model's `primitive_cost` for that same
-operation. It is not added to it. The adapter's own `primitive_cost` explicitly
-refuses those two kinds, preventing accidental use of the legacy local
-expression interpreter for a procedure-aware objective. Rewrite costs delegate
-unchanged to the wrapped model; subtraction, exact division, powers, and
-explicit fallback operations also retain that model's primitive prices.
-Existing `CostModel` implementations used directly are unchanged.
+operation. It is not added to it. Rewrite costs delegate unchanged to the
+wrapped legacy model; subtraction, exact division, powers, and explicit
+fallback operations also retain that model's primitive prices. Existing direct
+`CostModel` implementations are unchanged.
 
 The terminal result is `ProcedureAwareTerminalEvaluation`. It retains the
 exact terminal `Expression` and `EvaluationPlan`, typed person identity and the existing typed fluency profile ID/version,

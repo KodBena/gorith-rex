@@ -5,15 +5,17 @@ import heapq
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
-from typing import Protocol
+from typing import Protocol, TypeAlias
 
-from .costs import Cost, CostLocality, CostModel, ZERO_COST, declared_cost_locality, expression_cost
+from .costs import Cost, CostLocality, CostModel, RewriteCostModel, ZERO_COST, declared_cost_locality, expression_cost
 from .domain import Expression, LinearForm, expression_value
 from .evaluation import EvaluationPlan, EvaluationPlanner, default_evaluation_planner
 from .expression import expression_from_linear_form, node_count
 from .locality import ReplacementCosts, exceeds_incumbent
 from .rules.api import RewriteApplication, RewriteCatalogue, applications_for
 from .terminal_evaluation import ProcedureAwareCostModel, ProcedureAwareTerminalEvaluation
+
+OptimizationCostModel: TypeAlias = CostModel | ProcedureAwareCostModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +141,7 @@ class Optimizer(Protocol):
         self,
         expression: Expression,
         catalogue: RewriteCatalogue,
-        cost_model: CostModel,
+        cost_model: OptimizationCostModel,
         limits: SearchLimits = SearchLimits(),
         evaluation_planner: EvaluationPlanner = default_evaluation_planner,
     ) -> OptimizationResult:
@@ -182,7 +184,7 @@ class _LeafFloor:
 def check_search_inputs(
     expression: Expression,
     catalogue: RewriteCatalogue,
-    cost_model: CostModel,
+    cost_model: RewriteCostModel,
     limits: SearchLimits,
 ) -> CostLocality | None:
     """Refuse inputs no strategy can search soundly; return the model's declared locality.
@@ -210,7 +212,7 @@ def check_search_inputs(
 
 def _price_terminal(
     expression: Expression,
-    cost_model: CostModel,
+    cost_model: OptimizationCostModel,
     evaluation_planner: EvaluationPlanner,
 ) -> tuple[Cost, EvaluationPlan, ProcedureAwareTerminalEvaluation | None]:
     evaluation_plan = evaluation_planner(expression)
@@ -223,7 +225,7 @@ def _price_terminal(
 def optimize(
     expression: Expression,
     catalogue: RewriteCatalogue,
-    cost_model: CostModel,
+    cost_model: OptimizationCostModel,
     limits: SearchLimits = SearchLimits(),
     evaluation_planner: EvaluationPlanner = default_evaluation_planner,
 ) -> OptimizationResult:
@@ -304,7 +306,12 @@ def optimize(
         if node.depth >= limits.max_rewrites:
             continue
 
-        leaf_floor = _LeafFloor(terminal_cost, cost_model) if prune_leaves else None
+        if isinstance(cost_model, ProcedureAwareCostModel):
+            leaf_floor = None
+        elif prune_leaves:
+            leaf_floor = _LeafFloor(terminal_cost, cost_model)
+        else:
+            leaf_floor = None
         application_iterator = iter(applications_for(node.expression, catalogue))
         while True:
             # Check before requesting the next lazy application: no application
@@ -371,7 +378,7 @@ def optimize(
 def optimize_linear_form(
     form: LinearForm,
     catalogue: RewriteCatalogue,
-    cost_model: CostModel,
+    cost_model: OptimizationCostModel,
     limits: SearchLimits = SearchLimits(),
     optimizer: Optimizer = optimize,
     evaluation_planner: EvaluationPlanner = default_evaluation_planner,

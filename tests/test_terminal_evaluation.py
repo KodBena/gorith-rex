@@ -515,10 +515,7 @@ def test_legacy_primitive_costs_are_retained_only_for_unintegrated_operations() 
     assert terminal.breakdown.legacy_primitive_operations == Cost.parse(1)
     assert terminal.breakdown.strategy_cost == Cost.parse(0)
     assert len(terminal.primitive_operations) == 1
-    with pytest.raises(ValueError, match="cannot be priced through primitive_cost"):
-        _model(_profile()).primitive_cost(
-            PrimitiveOperation(PrimitiveKind.ADDITION, (1, 2), 3)
-        )
+    assert not hasattr(_model(_profile()), "primitive_cost")
 
 
 def test_optimizer_preserves_terminal_evidence_and_dijkstra_best_first_differential() -> None:

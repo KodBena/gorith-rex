@@ -352,8 +352,9 @@ class ProcedureAwareCostModel:
 
     For addition and multiplication that receive a verified strategy, the chosen
     strategy cost replaces the base CostModel primitive price for that operation.
-    The primitive callback refuses direct add/multiply pricing through this adapter,
-    preventing callers from accidentally double-charging the same operation.
+    This is a distinct optimizer model variant, not a legacy CostModel. It
+    exposes no primitive_cost callback, so expression_cost cannot be applied
+    accidentally and omit the procedure-aware terminal contribution.
     Unsupported operations and the explicit VectorSum fallback retain the
     exact legacy primitive-cost path. DotProduct components are priced
     individually by stable AxisId; aggregate dot-product latency is not
@@ -427,15 +428,6 @@ class ProcedureAwareCostModel:
     def rewrite_cost(self, application: RewriteApplication) -> Cost:
         """Delegate rewrite-edge prices unchanged to the original CostModel."""
         return self.base_cost_model.rewrite_cost(application)
-
-    def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
-        """Retain legacy prices except where procedure-aware terminal pricing owns the op."""
-        if operation.kind in (PrimitiveKind.ADDITION, PrimitiveKind.MULTIPLICATION):
-            raise ValueError(
-                "procedure-aware addition/multiplication cannot be priced through primitive_cost; "
-                "use terminal_evaluation for the optimizer's terminal-evaluation contract"
-            )
-        return self.base_cost_model.primitive_cost(operation)
 
     def validate_catalogue(self, catalogue: RewriteCatalogue) -> None:
         """Preserve any explicit rewrite-catalogue validation on the wrapped model."""

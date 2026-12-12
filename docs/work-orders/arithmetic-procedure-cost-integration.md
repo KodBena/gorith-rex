@@ -150,13 +150,14 @@ this stage.
 `src/gorith_rex/strategy_costs.py`, and integrated through the optimizer's
 existing terminal-price boundary.
 
-- `ProcedureAwareCostModel` is an explicit adapter, not an optional
-  `CostModel` hook. It delegates rewrite prices unchanged; for verified
+- `ProcedureAwareCostModel` is a distinct optimizer model
+  variant accepted by an explicit union with legacy `CostModel`; it does not
+  implement that primitive-pricing protocol and exposes no `primitive_cost`
+  method. It delegates rewrite prices unchanged; for verified
   addition/multiplication candidates, the selected procedure cost replaces
-  that operation's legacy primitive charge. Its primitive callback refuses
-  those two operation kinds. Unsupported operations and explicit fallbacks
-  retain the base model's primitive prices. Existing direct `CostModel`
-  implementations are unchanged.
+  that operation's legacy primitive charge. Unsupported operations and
+  explicit fallbacks retain the base model's primitive prices. Existing direct
+  `CostModel` implementations are unchanged.
 - The terminal result retains the exact expression and `EvaluationPlan`,
   typed person/profile ID/version, cost-model identities, exact value,
   per-operation `OperationSite`, all priced alternatives, selected typed

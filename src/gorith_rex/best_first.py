@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from itertools import count
 
-from .costs import ZERO_COST, Cost, CostLocality, CostModel
+from .costs import ZERO_COST, Cost, CostLocality
 from .domain import Expression
 from .evaluation import EvaluationPlanner, default_evaluation_planner
 from .expression import node_count
@@ -33,9 +33,11 @@ from .optimizer import (
     SearchLimits,
     SearchStopReason,
     check_search_inputs,
+    OptimizationCostModel,
     _price_terminal,
 )
 from .rules.api import RewriteCatalogue, applications_for
+from .terminal_evaluation import ProcedureAwareCostModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +55,7 @@ class _Node:
 def optimize_best_first(
     expression: Expression,
     catalogue: RewriteCatalogue,
-    cost_model: CostModel,
+    cost_model: OptimizationCostModel,
     limits: SearchLimits = SearchLimits(),
     evaluation_planner: EvaluationPlanner = default_evaluation_planner,
 ) -> OptimizationResult:
@@ -108,7 +110,12 @@ def optimize_best_first(
         if node.depth >= limits.max_rewrites:
             continue
 
-        replacement_costs = ReplacementCosts(node.terminal, cost_model) if local else None
+        if isinstance(cost_model, ProcedureAwareCostModel):
+            replacement_costs = None
+        elif local:
+            replacement_costs = ReplacementCosts(node.terminal, cost_model)
+        else:
+            replacement_costs = None
         application_iterator = iter(applications_for(node.expression, catalogue))
         while True:
             if generated_applications >= limits.max_applications:

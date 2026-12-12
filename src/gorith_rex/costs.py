@@ -149,17 +149,8 @@ class PrimitiveOperation:
             raise ValueError("primitive operation result does not match its operands and kind")
 
 
-class CostModel(Protocol):
-    """Pure, stable policy for rewrite and primitive-operation costs.
-
-    One optimization call assumes identical inputs receive identical costs.
-    Empirical implementations therefore provide an immutable calibration
-    snapshot, rather than a live model that can change while search is running.
-
-    A model may also declare ``cost_locality`` (a ``CostLocality``).  Without a
-    declaration the optimizer assumes only the contract above and does not apply
-    shortcuts whose soundness depends on locality.
-    """
+class RewriteCostModel(Protocol):
+    """Shared rewrite-edge pricing contract for optimizer objective variants."""
 
     @property
     def identity(self) -> str:
@@ -167,6 +158,15 @@ class CostModel(Protocol):
 
     def rewrite_cost(self, application: RewriteApplication) -> Cost:
         ...
+
+
+class CostModel(RewriteCostModel, Protocol):
+    """Legacy objective: rewrite costs plus primitive-operation costs.
+
+    Procedure-aware terminal objectives are a separate optimizer input variant;
+    they do not implement this protocol because supported arithmetic prices are
+    supplied by replayable terminal procedures.
+    """
 
     def primitive_cost(self, operation: PrimitiveOperation) -> Cost:
         ...
@@ -277,7 +277,7 @@ def _parse_toml_cost(value: object) -> Cost:
     raise TypeError("TOML cost entries must be numeric values, not booleans or strings")
 
 
-def declared_cost_locality(model: CostModel) -> CostLocality | None:
+def declared_cost_locality(model: RewriteCostModel) -> CostLocality | None:
     """The model's declared ``CostLocality``, or ``None`` if it declares nothing."""
     declared = getattr(model, "cost_locality", None)
     if declared is None or isinstance(declared, CostLocality):
