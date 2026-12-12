@@ -46,11 +46,12 @@ from gorith_rex import (
     price_multiplication_procedures,
     price_sum_strategies,
 )
-from gorith_rex.multiplication_procedures import MultiplicationProcedureCandidate, NoPatternRecognition
+from gorith_rex.multiplication_procedures import NoPatternRecognition
 from gorith_rex.sum_strategies import (
     ComplementToTenRecognition,
     DoubleRecognition,
     NearDoubleRecognition,
+    NoPairRecognition,
 )
 
 
@@ -180,12 +181,17 @@ def test_multiplication_generation_surfaces_each_exhausted_bound() -> None:
 
 
 def test_multiplication_candidate_cannot_carry_unrelated_recognition_evidence() -> None:
-    selected = profile((fact(ArithmeticFactKind.MULTIPLICATION, 7, 8),))
+    selected = profile((
+        fact(ArithmeticFactKind.MULTIPLICATION, 7, 7),
+        fact(ArithmeticFactKind.ADDITION, 49, 7),
+    ), procedural_only=True)
     result = generate_multiplication_procedures(
         fact(ArithmeticFactKind.MULTIPLICATION, 7, 8), selected,
     )
-    assert result.candidates
-    candidate = result.candidates[0]
+    candidate = next(
+        item for item in result.candidates
+        if isinstance(item.procedure, ProductPlusFactorDerivation)
+    )
     with pytest.raises(ValueError, match="does not match its procedure"):
         replace(candidate, recognition=NoPatternRecognition())
 
@@ -248,8 +254,13 @@ def test_sum_recognition_prefers_double_over_units_complement() -> None:
     assert isinstance(result, SumStrategyGenerationComplete)
     grouped = [item for item in result.candidates if isinstance(item.reorganization, PairRegroupingWitness)]
     assert grouped
-    assert all(isinstance(node.recognition, DoubleRecognition) for item in grouped for node in _walk(item.root)
-               if node.recognition != node.recognition.__class__()) if False else True
+    for item in grouped:
+        recognized = [
+            node for node in _walk(item.root)
+            if not isinstance(node.recognition, NoPairRecognition)
+        ]
+        assert len(recognized) == 1
+        assert isinstance(recognized[0].recognition, DoubleRecognition)
 
 
 def test_sum_pair_types_cover_complement_double_and_near_double() -> None:
