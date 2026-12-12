@@ -27,7 +27,9 @@ from .sum_strategies import (
     ExpressionOrderSelectionEvidence, PairGroupingSelectionEvidence,
     PairRegroupingWitness, OriginalOrderEvaluation, SumAdditionNode,
     SumEvaluationNode, SumPairRecognition, SumStrategyGenerationComplete,
-    SumStrategyGenerationTruncated, SumStrategyGenerationResult, SumStrategyPlan,
+    SumStrategyGenerationTruncated, SumStrategyGenerationResult, SumStrategyCandidate,
+    SumStrategyPlan, TriangularFormulaStrategyPlan, TriangularFormulaExecution,
+    TriangularSequenceRecognition, TriangularPatternSelectionEvidence,
     SumStrategyTruncationReason, NoPairRecognition, SumAddendLeaf, _sum_addition_nodes,
 )
 
@@ -50,6 +52,7 @@ StrategySelectionEvidence: TypeAlias = (
     ExpressionOrderSelectionEvidence
     | PairGroupingSelectionEvidence
     | MultiplicationChoiceSelectionEvidence
+    | TriangularPatternSelectionEvidence
 )
 
 
@@ -131,6 +134,8 @@ class ArithmeticStrategyCostModel(Protocol):
         procedural_only_facts: tuple[ProceduralOnlyFact, ...],
     ) -> Cost: ...
 
+    def formula_execution_cost(self, execution: TriangularFormulaExecution) -> Cost: ...
+
     def recognition_cost(self, evidence: tuple[PatternRecognitionEvidence, ...]) -> Cost: ...
 
     def selection_cost(self, evidence: StrategySelectionEvidence) -> Cost: ...
@@ -149,17 +154,18 @@ PatternRecognitionEvidence: TypeAlias = (
     | RepeatedAdditionRecognition
     | ZeroProductRecognition
     | IdentityProductRecognition
+    | TriangularSequenceRecognition
 )
 
 
 @dataclass(frozen=True, slots=True)
 class CostedSumStrategy:
-    strategy: SumStrategyPlan
+    strategy: SumStrategyCandidate
     breakdown: ArithmeticStrategyCostBreakdown
 
     def __post_init__(self) -> None:
-        if not isinstance(self.strategy, SumStrategyPlan):
-            raise TypeError("costed sum strategy requires a SumStrategyPlan")
+        if not isinstance(self.strategy, (SumStrategyPlan, TriangularFormulaStrategyPlan)):
+            raise TypeError("costed sum strategy requires a supported sum strategy plan")
         if not isinstance(self.breakdown, ArithmeticStrategyCostBreakdown):
             raise TypeError("costed sum strategy requires an ArithmeticStrategyCostBreakdown")
 
@@ -308,9 +314,18 @@ def price_multiplication_procedures(
 
 
 def _price_sum_strategy(
-    strategy: SumStrategyPlan,
+    strategy: SumStrategyCandidate,
     cost_model: ArithmeticStrategyCostModel,
 ) -> ArithmeticStrategyCostBreakdown:
+    if isinstance(strategy, TriangularFormulaStrategyPlan):
+        return ArithmeticStrategyCostBreakdown(
+            cost_model.retrieval_cost(()),
+            cost_model.formula_execution_cost(strategy.execution),
+            cost_model.recognition_cost((strategy.recognition,)),
+            cost_model.selection_cost(strategy.selection),
+            cost_model.reorganization_cost(NoReorganization()),
+            cost_model.working_memory_cost(WorkingMemoryFootprint(2, 1)),
+        )
     retrieval: list[RetrievableFactFluency] = []
     procedural_only: list[ProceduralOnlyFact] = []
     traces: list[ColumnAdditionTrace] = []
