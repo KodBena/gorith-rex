@@ -181,11 +181,13 @@ existing terminal-price boundary.
   implementation was added; the native backend continues to decline models
   other than its supported flat `CostProfile`.
 
-Verification: [GitHub Actions run 49031638842](https://github.com/KodBena/gorith-rex/actions/runs/49031638842)
-on Python 3.14 completed successfully: 259 tests passed in 58.46s; strict
-mypy reported no issues in 41 source files; C11 ABI verification, installed
-wheel verification, native build, end-to-end Python/native parity-and-timing
-benchmark, and the separate ASan/UBSan native differential job all passed.
+Verification: [GitHub Actions run 49032448330](https://github.com/KodBena/gorith-rex/actions/runs/49032448330)
+on Python 3.14 completed successfully. The focused arithmetic strategy and
+terminal evaluation tests passed (41 in 10.86s), followed by the full suite
+(259 in 37.32s). Strict mypy reported no issues in 41 source files. C11 ABI
+verification, installed-wheel verification, native build, end-to-end
+Python/native parity-and-timing benchmark, and the separate ASan/UBSan native
+differential job all passed.
 
 Define a typed terminal-evaluation contract that can represent:
 
