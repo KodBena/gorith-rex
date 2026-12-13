@@ -489,7 +489,9 @@ def test_carry_guard_is_bounded_non_negative_and_addition_only() -> None:
             left, ArithmeticDigitPosition(2), 0, ArithmeticDigitWidth(2),
         )
     with pytest.raises(ValueError, match="between zero and nine"):
-        OperandDigitAtPositionGuard(left, 0, 10, ArithmeticDigitWidth(2))
+        OperandDigitAtPositionGuard(
+            left, ArithmeticDigitPosition(0), 10, ArithmeticDigitWidth(2),
+        )
     with pytest.raises(ValueError, match="fit within the declared operand width"):
         AdditionCarryCountGuard(left, right, 3, ArithmeticDigitWidth(2))
 
