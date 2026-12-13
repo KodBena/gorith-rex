@@ -12,6 +12,7 @@ from gorith_rex.costs import (
     PrimitiveKind,
     PrimitiveOperation,
     expression_cost,
+    expression_operations,
     load_cost_profile,
     load_default_cost_profile,
 )
