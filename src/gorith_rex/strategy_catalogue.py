@@ -136,6 +136,17 @@ class ArithmeticDigitWidth:
             raise ValueError("arithmetic digit width must be between 1 and 64")
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class ArithmeticDigitPosition:
+    """A units-first decimal digit index within the global 64-digit ceiling."""
+
+    value: int
+
+    def __post_init__(self) -> None:
+        if type(self.value) is not int or not 0 <= self.value < 64:
+            raise ValueError("arithmetic digit position must be between zero and 63")
+
+
 @dataclass(frozen=True, slots=True)
 class OperandDigitCountGuard:
     """Match one operand's exact decimal digit count within an explicit width."""
@@ -160,16 +171,18 @@ class OperandDigitAtPositionGuard:
     """Match a decimal digit; position zero is units and absent places are zero-padded."""
 
     binding: ArithmeticBindingName
-    position: int
+    position: ArithmeticDigitPosition
     expected_digit: int
     max_operand_digits: ArithmeticDigitWidth
 
     def __post_init__(self) -> None:
         if not isinstance(self.binding, ArithmeticBindingName):
             raise TypeError("digit-position guard requires a typed operand binding")
+        if not isinstance(self.position, ArithmeticDigitPosition):
+            raise TypeError("digit-position guard requires an ArithmeticDigitPosition")
         if not isinstance(self.max_operand_digits, ArithmeticDigitWidth):
             raise TypeError("digit-position guard requires an ArithmeticDigitWidth")
-        if type(self.position) is not int or not 0 <= self.position < self.max_operand_digits.value:
+        if self.position.value >= self.max_operand_digits.value:
             raise ValueError("digit position must be within its declared maximum width")
         if type(self.expected_digit) is not int or not 0 <= self.expected_digit <= 9:
             raise ValueError("expected decimal digit must be between zero and nine")
@@ -750,8 +763,10 @@ def _guard_holds(
         value = abs(values[guard.binding])
         if value >= 10 ** guard.max_operand_digits.value:
             return False
-        digit = value // (10 ** guard.position) % 10
-        return digit == guard.expected_digit
+        remaining = value
+        for _ in range(guard.position.value):
+            remaining //= 10
+        return remaining % 10 == guard.expected_digit
     if isinstance(guard, AdditionCarryCountGuard):
         left = values[guard.left_binding]
         right = values[guard.right_binding]

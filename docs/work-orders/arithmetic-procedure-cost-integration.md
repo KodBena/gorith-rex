@@ -226,8 +226,9 @@ Acceptance criteria:
 
 **Current progress on feat/22-broaden-arithmetic-strategies-and-reduction-trees:** the initial corpus-to-semantics audit is recorded in
 [`docs/work-orders/arithmetic-strategy-corpus-audit.md`](arithmetic-strategy-corpus-audit.md).
-The first typed semantic slice adds bounded digit-count, digit-position, and
-addition outgoing-carry-count guards to the closed declarative guard algebra.
+The first typed semantic slice adds bounded digit-count and digit-position
+guards (using ArithmeticDigitPosition), and an addition outgoing-carry-count
+guard to the closed declarative guard algebra.
 These are width-checked candidate-admission predicates; the carry guard reuses
 `ColumnAdditionTrace` and is valid only for addition source patterns. They do
 not add a carry-execution procedure, parser, new cost coefficient, or

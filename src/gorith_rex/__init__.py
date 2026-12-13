@@ -202,6 +202,7 @@ from .fluency import (
 from .strategy_catalogue import (
     AdditionCarryCountGuard,
     AllOfArithmeticGuards,
+    ArithmeticDigitPosition,
     ArithmeticDigitWidth,
     AlwaysApplicable,
     ArithmeticBindingName,
@@ -323,6 +324,7 @@ __all__ = [
     "AdditionCarryCountGuard",
     "AllOfArithmeticGuards",
     "AlwaysApplicable",
+    "ArithmeticDigitPosition",
     "ArithmeticDigitWidth",
     "ArithmeticBindingName",
     "ArithmeticIntegerDomain",

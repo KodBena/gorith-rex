@@ -315,11 +315,13 @@ operations, stateful digit transducers, wider source patterns, and candidate
 families require separately verified typed extensions.
 
 The Stage 2 feature-guard extension adds the immutable
-ArithmeticDigitWidth bound (1–64 decimal digits), operand digit-count and
-digit-at-position predicates, and an addition-only outgoing-carry-count
-predicate. Digit positions are units-first and zero-padded; digit features
-operate on the absolute value (the sign is not a decimal digit). Values outside
-the declared width do not match. Carry count is derived from the exact
+ArithmeticDigitWidth bound (1–64 decimal digits) and the immutable
+ArithmeticDigitPosition index (units-at-zero, 0–63), plus operand digit-count
+and digit-at-position predicates and an addition-only outgoing-carry-count
+predicate. The position index must also be less than the guard's declared
+width. Digit positions are units-first and zero-padded; digit features operate
+on the absolute value (the sign is not a decimal digit). Values outside the
+declared width do not match. Carry count is derived from the exact
 ColumnAdditionTrace and counts each column's outgoing carry once, including
 carry propagation. A carry guard is rejected on a non-addition source pattern.
 These predicates affect candidate admission and are retained in the versioned

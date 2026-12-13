@@ -9,6 +9,7 @@ from gorith_rex.strategy_catalogue import _guard_holds
 from gorith_rex import (
     AdditionCarryCountGuard,
     AllOfArithmeticGuards,
+    ArithmeticDigitPosition,
     ArithmeticDigitWidth,
     AlwaysApplicable,
     ArithmeticBindingName,
@@ -411,19 +412,32 @@ def test_digit_position_guard_matches_zero_padded_decimal_digits_exhaustively() 
     for value in range(-999, 1000):
         magnitude = abs(value)
         for position in range(3):
+            position_value = ArithmeticDigitPosition(position)
             expected_digit = magnitude // (10 ** position) % 10
-            matching = OperandDigitAtPositionGuard(binding, position, expected_digit, width)
+            matching = OperandDigitAtPositionGuard(binding, position_value, expected_digit, width)
             non_matching = OperandDigitAtPositionGuard(
-                binding, position, (expected_digit + 1) % 10, width,
+                binding, position_value, (expected_digit + 1) % 10, width,
             )
             assert _guard_holds(matching, {binding: value})
             assert not _guard_holds(non_matching, {binding: value})
 
-    padded_zero = OperandDigitAtPositionGuard(binding, 2, 0, width)
+    padded_zero = OperandDigitAtPositionGuard(
+        binding, ArithmeticDigitPosition(2), 0, width,
+    )
     assert _guard_holds(padded_zero, {binding: 7})
     with pytest.raises(ValueError, match="within its declared maximum width"):
-        OperandDigitAtPositionGuard(binding, 2, 0, ArithmeticDigitWidth(2))
-    too_wide = OperandDigitAtPositionGuard(binding, 1, 0, ArithmeticDigitWidth(2))
+        OperandDigitAtPositionGuard(
+            binding, ArithmeticDigitPosition(2), 0, ArithmeticDigitWidth(2),
+        )
+    with pytest.raises(ValueError, match="between zero and 63"):
+        ArithmeticDigitPosition(64)
+    with pytest.raises(ValueError, match="between zero and 63"):
+        ArithmeticDigitPosition(-1)
+    with pytest.raises(TypeError, match="requires an ArithmeticDigitPosition"):
+        OperandDigitAtPositionGuard(binding, 0, 0, width)  # type: ignore[arg-type]
+    too_wide = OperandDigitAtPositionGuard(
+        binding, ArithmeticDigitPosition(1), 0, ArithmeticDigitWidth(2),
+    )
     assert not _guard_holds(too_wide, {binding: 100})
 
 
@@ -481,7 +495,7 @@ def test_carry_guard_is_bounded_non_negative_and_addition_only() -> None:
 def test_feature_guards_are_integrated_through_candidate_generation() -> None:
     left = ArithmeticBindingName("left")
     rule = _addition_rule(OperandDigitAtPositionGuard(
-        left, 0, 6, ArithmeticDigitWidth(2),
+        left, ArithmeticDigitPosition(0), 6, ArithmeticDigitWidth(2),
     ))
     generated = generate_arithmetic_strategy_candidates(
         ArithmeticStrategyCatalogue((rule,)),
