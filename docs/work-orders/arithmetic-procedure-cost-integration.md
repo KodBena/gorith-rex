@@ -355,3 +355,23 @@ Before admitting plan-wide or history-sensitive costs, define their dependencies
 ## Definition of done
 
 The first task is complete when the Stage 0 DSL boundary is typed and documented, and Stage 1 integrates validated operation alternatives and n-term evaluation trees into terminal-expression costing without double counting or breaking search soundness. The subsequent DSL parser/rule corpus, measurement projection, SPA, statistical fitting, and non-local search stages remain sequenced obligations under gorith-rex#10 and gorith#16.
+
+
+### AxisId-preserving dot-product accumulation trees
+
+For a dot product with at least two non-negative paired component products
+within the configured axis bound, terminal evaluation now prices each
+component multiplication at its original `OperationSite(path, AxisId)`.
+It then generates a bounded accumulation tree over immutable terms
+`(AxisId, left factor, right factor)`. Regrouping changes only the scalar
+addition order: it never changes the pairing between left and right vector
+components, and it never infers axis identity from vector storage position.
+
+Each internal addition node is priced through the existing sum-strategy and
+declarative-addition generators, with local AxisId-set provenance and its own
+selection evidence. The enclosing tree has a separate selection event,
+reorganization charge, and working-memory charge. Pair, candidate, axis-count,
+and total node-pricing budgets are explicit and form part of terminal model
+identity. Candidate truncation and unpriceable-node refusal evidence are
+preserved. Signed or over-bound dot products continue through the existing
+sequential path. No new cognitive cost coefficient is introduced.
