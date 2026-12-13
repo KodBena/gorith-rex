@@ -31,6 +31,7 @@ semantic or cognitive distinction remains unspecified.
 | Decimal digit position / final digit | One integer and units-first position | Typed ArithmeticDigitPosition in 0–63 and less than declared width; digit 0–9; absolute value within width; absent places zero-padded | OperandDigitAtPositionGuard | No cost; admission only | Width 64 maximum | Supported on this branch |
 | Outgoing carry count | Two ordered operands of addition | Non-negative, each within declared 1–64 digit width; Addition source pattern only | AdditionCarryCountGuard computed by exact ColumnAdditionTrace replay; one count per outgoing column carry | No procedure cost; cannot infer carry fluency | At most 64 source columns plus final carry-output column | Supported on this branch |
 | Outgoing borrow count | Ordered subtraction operands / multi-column subtraction | Natural-number operands; minuend >= subtrahend; each fits the declared 1–64 digit width | SubtractionBorrowCountGuard uses immutable ColumnSubtractionTrace with units-first incoming/outgoing borrow state and exact difference replay | No borrow-specific measurement or cost evidence; the guard adds no procedure cost | At most 64 columns; expected borrow count is bounded by width minus one | Supported on this branch as an exact feature/trace, not a calibrated cognitive procedure |
+| Signed subtraction magnitude branch | Ordered signed integer minuend and subtrahend | Each source magnitude fits the declared 1–64 digit width; strictly opposite nonzero signs use magnitude addition, otherwise magnitude difference | SignedColumnSubtractionTrace retains the original ordered operands and a closed magnitude-operation union (ColumnAdditionTrace or ColumnSubtractionTrace); result sign is derived from the original operands. SignedSubtractionBranchGuard matches the exact branch and ordered source bindings. | No cost: exact semantic/admission evidence, not proof of the person's procedure or a calibrated cost event | At most 64 magnitude digits per source operand; magnitude addition may emit a 65th result column | Supported as exact signed semantics and an admission feature; not a calibrated cognitive procedure |
 | Working-memory occupancy | A complete candidate strategy tree or procedure tree, not a single operand | Intermediate counts must be non-negative and peak liveness cannot exceed distinct intermediates | Existing WorkingMemoryFootprint and exact tree traversals count distinct intermediates and peak live values for bounded candidate trees; there is no DSL source guard or plan-wide EvaluationPlan liveness witness | Existing working_memory_cost contract; no new empirically calibrated occupancy coefficient | Traversal is bounded by the generated strategy tree; plan-wide liveness remains outside this type | Ambiguous |
 | Nonzero digit count | One integer | Sign and zero conventions need definition | No typed feature | No cost evidence | No bound | Unsupported |
 | Trailing-zero count | One integer | Zero needs an explicit convention | No typed feature | No cost evidence | No bound | Ambiguous |
@@ -56,7 +57,17 @@ person uses column addition or price carry handling separately. Subtraction
 borrow features now have a separate bounded `ColumnSubtractionTrace` with
 typed incoming/outgoing borrow state and exact replay. The corresponding guard
 is candidate-admission evidence only; it does not provide a measured borrow
-cost or imply that arbitrary subtraction rules use column subtraction.
+cost or imply that arbitrary natural-number subtraction rules use column
+subtraction.
+
+Signed subtraction has a separate `SignedColumnSubtractionTrace`. Opposite
+nonzero signs select exact magnitude addition; all other sign combinations
+select exact magnitude difference. The result sign is derived from the original
+ordered signed operands, so it cannot be selected independently of the source.
+The signed branch guard is only a rule-admission predicate. Neither this trace
+nor the branch guard asserts that a person used the represented method or
+provides a cognitive cost coefficient. The older outgoing-borrow guard remains
+limited to its natural-number, minuend-at-least-subtrahend domain.
 
 The existing WorkingMemoryFootprint is a tree-local metric: it is derived from
 a bounded candidate's exact procedure/evaluation tree and records distinct
@@ -67,15 +78,15 @@ a cache hit: sparse-cache reuse needs explicit cache state and hit/miss evidence
 
 Before adding a strategy family, define its typed source pattern, total guard,
 operation/state algebra, replay witness, cost ownership, and generation bound.
-Next, generalize beyond this bounded natural-number subtraction trace where
-signed subtraction or explicit borrow-mutating techniques require different
-domains and transitions; then add positional shift and width-safe concatenation
-primitives. Add explicit cache state before
+Signed subtraction is now represented by its separate exact trace and branch
+guard; explicit borrow-mutating techniques beyond the current conventional
+column trace remain unsupported. Next add positional decimal-shift and
+width-safe concatenation primitives. Add explicit cache state before
 admitting sparse-cache reuse. A working-memory DSL feature should be defined
 against source-identified evaluation trees, without conflating the existing
 candidate-local WorkingMemoryFootprint with plan-wide liveness. Extend the bounded parser/elaborator only after any additional semantic
-constructors are verified; the current version-1 parser is limited to the
-closed algebra already supported. The source-identified sum-tree extension now includes same-place-value pair
+constructors are verified. Version 1 preserves its prior syntax; version 2
+adds only the signed-subtraction branch guard. The source-identified sum-tree extension now includes same-place-value pair
 recognition for two operands that are each exactly one nonzero digit at the same
 non-units decimal place, plus bounded combinations of multiple disjoint
 recognized pairs. Both preserve source identities and exact intermediate

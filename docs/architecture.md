@@ -267,12 +267,25 @@ A rule declaration contains:
   bindings;
 - a total, typed guard expression over those bindings (integer-domain,
   parity, exact-divisibility, bounded decimal digit-count / digit-position,
-  addition carry-count, subtraction borrow-count, and conjunction forms);
+  addition carry-count, natural-number subtraction borrow-count,
+  signed-subtraction magnitude-branch, and conjunction forms);
 - a closed `ArithmeticProcedureTemplate` whose leaves are bound operands or
   exact integer constants and whose internal nodes are exact arithmetic
   operations; and
 - no host-language callback, source fragment, parser expression, or evaluated
   code.
+
+Signed subtraction has a separate exact semantic trace from natural-number
+column subtraction. A `SignedColumnSubtractionTrace` retains ordered signed
+source operands and chooses a closed magnitude-operation branch: opposite
+nonzero signs use `ColumnAdditionTrace` over both magnitudes; same-sign and
+zero cases use `ColumnSubtractionTrace` over the larger and smaller
+magnitudes. Its result sign is derived from the original ordered operands,
+not stored as independently selectable branch data.
+`SignedSubtractionBranchGuard` is admission evidence only; it does not assert
+which procedure a person used or provide a cognitive cost. The bounded strategy
+TOML parser admits this guard only in format version 2; version 1 retains its
+earlier syntax.
 
 The procedure template is materialized into the shared immutable expression
 algebra. Instantiation retains the exact `ArithmeticStrategyRule` definition

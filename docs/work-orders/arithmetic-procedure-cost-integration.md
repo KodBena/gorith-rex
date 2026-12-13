@@ -1,6 +1,6 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: Stages 0 and 1 complete and merged; Stage 2 in progress. The typed digit/borrow features, bounded v1 parser, bounded sum/product trees, and bounded AxisId-preserving dot-product terminal integration are implemented on the active Stage 2 branch. Further corpus semantics remain outstanding. Stages 3–6 are blocked/not started.
+Status: Stages 0 and 1 complete and merged; Stage 2 in progress. The typed digit/carry/borrow and signed-subtraction branch features, bounded TOML v1/v2 parser, bounded sum/product trees, and bounded AxisId-preserving dot-product terminal integration are implemented on the active Stage 2 branch. Further corpus semantics remain outstanding. Stages 3–6 are blocked/not started.
 Programme tracker: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
 Next implementation stage: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22)  
 Completed implementation: [gorith-rex PR #21](https://github.com/KodBena/gorith-rex/pull/21), merged to `main` at `263ce38572a24e8c7ea0022bbc62d36171748a95`  
@@ -236,16 +236,31 @@ least the subtrahend, bounded to 64 digits; replay reconstructs the exact
 difference. The borrow guard is valid only for subtraction source patterns and
 must use the source's ordered operand bindings. These are exact feature
 predicates and replayable primitive semantics, not calibrated cost events or
-a claim that every subtraction strategy uses column subtraction. Exhaustive
-two-digit reference tests and boundary tests cover the new subtraction
-semantics.
+a claim that every natural-number subtraction strategy uses column subtraction.
+Exhaustive two-digit reference tests and boundary tests cover the natural
+borrow semantics.
 
-The bounded TOML parser/elaborator is now implemented for the current closed
-typed subset. It produces an immutable `ArithmeticStrategyDocument` containing
-a catalogue and separately canonicalized repertoire, resolves every available
-rule/version, and rejects unsupported syntax or over-budget documents. It
-does not evaluate host-language expressions. Shifts, concatenation, cache
-state, and other unsupported semantics remain refused.
+Signed subtraction has a separate `SignedColumnSubtractionTrace` over exact
+integer source operands. Strictly opposite nonzero signs use a
+`ColumnAdditionTrace` over the ordered operand magnitudes; all other sign
+combinations use a `ColumnSubtractionTrace` over the larger and smaller
+magnitudes. The result sign is derived from the original ordered operands,
+never from the unsigned magnitude trace. Each source operand is bounded to 64
+magnitude digits; an opposite-sign addition may produce a 65-digit result.
+The typed `SignedSubtractionBranchGuard` admits rules by this exact branch and
+must use the source's ordered operand bindings. It is an admission feature, not
+evidence that a person used that procedure or a calibrated cognitive cost.
+The existing outgoing-borrow guard remains restricted to non-negative
+minuend-at-least-subtrahend subtraction. Exhaustive signed two-digit reference
+tests cover all ordered operand pairs and the branch distinction.
+
+The bounded TOML parser/elaborator supports format versions 1 and 2. Version 1
+retains its previous closed syntax; version 2 adds the signed-subtraction
+branch guard. Both produce immutable `ArithmeticStrategyDocument` values
+containing a catalogue and separately canonicalized repertoire, resolve every
+available rule/version, and reject unsupported syntax or over-budget
+documents. Neither evaluates host-language expressions. Shifts, concatenation,
+cache state, and other unsupported semantics remain refused.
 
 The parser tests also verify a narrowly guarded, two-digit "make the first
 addend the next ten" compensation rule: (39 + 1) + (28 - 1) = 67. Its
