@@ -47,6 +47,7 @@ from gorith_rex import (
     SumStrategyGenerationComplete,
     SumStrategyGenerationTruncated,
     SumStrategyLimits,
+    SumStrategyTruncationReason,
     SumStrategyRankingComplete,
     SumStrategyRankingIncomplete,
     TriangularFormulaExecution,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from decimal import Decimal
+from typing import assert_never
 
 import pytest
 
@@ -48,7 +49,9 @@ from gorith_rex import (
     FactFluencyEstimate,
     LatencyInterval,
     MeasuredFactFluency,
+    MultiPairRegroupingWitness,
     MultiplicationStrategyLimits,
+    NoReorganization,
     OperandDomainGuard,
     PatternFallbackReason,
     ProceduralOnlyFact,
@@ -92,7 +95,9 @@ from gorith_rex.strategy_costs import (
     StrategyReorganizationEvidence,
     StrategySelectionEvidence,
 )
-from gorith_rex.sum_strategies import PairRegroupingWitness, OriginalOrderEvaluation
+from gorith_rex.sum_strategies import (
+    MultiPairRegroupingWitness, PairRegroupingWitness, OriginalOrderEvaluation,
+)
 from gorith_rex.rules.api import RewriteApplication
 
 
@@ -196,7 +201,13 @@ class SyntheticStrategyCosts(ArithmeticStrategyCostModel):
         return Cost.parse(1)
 
     def reorganization_cost(self, evidence: StrategyReorganizationEvidence) -> Cost:
-        return Cost.parse(2 if isinstance(evidence, PairRegroupingWitness) else 0)
+        if isinstance(evidence, MultiPairRegroupingWitness):
+            return Cost.parse(2 * len(evidence.selected_pairs))
+        if isinstance(evidence, PairRegroupingWitness):
+            return Cost.parse(2)
+        if isinstance(evidence, (NoReorganization, OriginalOrderEvaluation)):
+            return Cost.parse(0)
+        assert_never(evidence)
 
     def working_memory_cost(self, footprint: WorkingMemoryFootprint) -> Cost:
         return Cost.parse(footprint.peak_live_intermediate_count)
@@ -243,7 +254,11 @@ def _walk_sum(root: SumEvaluationNode) -> Iterator[SumAdditionNode]:
 
 def _sum_plan_for(
     operation: TerminalOperationPricing,
-    reorganization: type[OriginalOrderEvaluation] | type[PairRegroupingWitness],
+    reorganization: (
+        type[OriginalOrderEvaluation]
+        | type[PairRegroupingWitness]
+        | type[MultiPairRegroupingWitness]
+    ),
     selected_pair: tuple[SumAddendIdentity, SumAddendIdentity] | None = None,
 ) -> tuple[SumStrategyPlan, ArithmeticStrategyCostBreakdown]:
     ranked = tuple(
@@ -395,6 +410,37 @@ def test_sum_6_5_4_prices_distinct_replayable_evaluation_trees() -> None:
     assert left_cost.procedure_execution != regrouped_cost.procedure_execution
     assert left_fold.result == regrouped.result == terminal.value == 15
     assert left_cost.total != regrouped_cost.total
+
+
+def test_terminal_sum_pricing_retains_multi_pair_witness_and_cost() -> None:
+    expression = Sum(tuple(
+        IntegerLiteral(value) for value in (6, 1, 4, 1)
+    ))
+    terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    operation = _only_operation(terminal)
+    grouped, breakdown = _sum_plan_for(operation, MultiPairRegroupingWitness)
+
+    assert grouped.result == terminal.value == 12
+    assert grouped.reorganization.selected_pairs == (
+        (
+            SumAddendIdentity("expression:root:addition:term:0"),
+            SumAddendIdentity("expression:root:addition:term:2"),
+        ),
+        (
+            SumAddendIdentity("expression:root:addition:term:1"),
+            SumAddendIdentity("expression:root:addition:term:3"),
+        ),
+    )
+    assert breakdown.reorganization.amount == 4
+    pair_nodes = tuple(
+        node for node in _walk_sum(grouped.root)
+        if not isinstance(node.recognition, NoPairRecognition)
+    )
+    assert tuple(node.value for node in pair_nodes) == (10, 2)
+    assert (grouped.root.method.left_operand, grouped.root.method.right_operand) == (10, 2)
+    assert grouped.root.method.result == 12
 
 
 def test_multi_digit_n_term_sum_prices_every_intermediate_binary_operation() -> None:
