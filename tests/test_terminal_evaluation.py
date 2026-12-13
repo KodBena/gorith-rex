@@ -751,6 +751,19 @@ def test_dot_product_terminal_tree_preserves_axis_pairing_and_prices_actual_sums
             evaluation_plan=default_evaluation_planner(swapped_pairing),
         )
 
+    nested_expression = Sum((IntegerLiteral(2), expression))
+    nested_terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        nested_expression, default_evaluation_planner(nested_expression),
+    )
+    nested_dot_pricing = next(
+        item for item in nested_terminal.decisions
+        if isinstance(item, TerminalOperationPricing)
+        and any(isinstance(alternative, CostedDotProductTree) for alternative in item.alternatives)
+    )
+    assert nested_terminal.value == 17
+    assert nested_dot_pricing.expression_path == (1,)
+    assert nested_dot_pricing.operands == (6, 5, 4)
+
 
 def test_dot_product_shift_adjustments_keep_side_and_axis_operation_sites() -> None:
     left = ShiftedVector(Vector((
