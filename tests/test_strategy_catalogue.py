@@ -10,6 +10,8 @@ from gorith_rex import (
     AdditionCarryCountGuard,
     AllOfArithmeticGuards,
     SubtractionBorrowCountGuard,
+    SignedSubtractionBranch,
+    SignedSubtractionBranchGuard,
     ArithmeticDigitPosition,
     ArithmeticDigitWidth,
     AlwaysApplicable,
@@ -638,3 +640,107 @@ def test_feature_guards_are_integrated_through_candidate_generation() -> None:
     assert isinstance(generated, ArithmeticStrategyGenerationComplete)
     assert len(generated.candidates) == 1
     assert generated.candidates[0].witness.replay() == 21
+
+
+
+def test_signed_subtraction_branch_guard_matches_exhaustive_small_domain() -> None:
+    minuend = ArithmeticBindingName("minuend")
+    subtrahend = ArithmeticBindingName("subtrahend")
+    addition_guard = SignedSubtractionBranchGuard(
+        minuend,
+        subtrahend,
+        SignedSubtractionBranch.MAGNITUDE_ADDITION,
+        ArithmeticDigitWidth(2),
+    )
+    difference_guard = SignedSubtractionBranchGuard(
+        minuend,
+        subtrahend,
+        SignedSubtractionBranch.MAGNITUDE_DIFFERENCE,
+        ArithmeticDigitWidth(2),
+    )
+    for left_value in range(-12, 13):
+        for right_value in range(-12, 13):
+            opposite_nonzero_signs = (
+                (left_value < 0 < right_value)
+                or (right_value < 0 < left_value)
+            )
+            values = {minuend: left_value, subtrahend: right_value}
+            assert _guard_holds(addition_guard, values) is opposite_nonzero_signs
+            assert _guard_holds(difference_guard, values) is not opposite_nonzero_signs
+
+
+def test_signed_subtraction_branch_guard_enforces_width_and_source_identity() -> None:
+    minuend = ArithmeticBindingName("minuend")
+    subtrahend = ArithmeticBindingName("subtrahend")
+    guard = SignedSubtractionBranchGuard(
+        minuend,
+        subtrahend,
+        SignedSubtractionBranch.MAGNITUDE_ADDITION,
+        ArithmeticDigitWidth(2),
+    )
+    assert not _guard_holds(guard, {minuend: -100, subtrahend: 1})
+    assert not _guard_holds(guard, {minuend: 1, subtrahend: -100})
+
+    subtraction_rule = _subtraction_rule(guard)
+    nested_rule = _subtraction_rule(AllOfArithmeticGuards((
+        AlwaysApplicable(), guard,
+    )))
+    assert nested_rule.source_pattern.operation is ArithmeticOperationKind.SUBTRACTION
+
+    wrong_order = SignedSubtractionBranchGuard(
+        subtrahend,
+        minuend,
+        SignedSubtractionBranch.MAGNITUDE_ADDITION,
+        ArithmeticDigitWidth(2),
+    )
+    with pytest.raises(ValueError, match="match ordered source operands"):
+        replace(subtraction_rule, guard=wrong_order)
+
+    addition_source = ArithmeticSourcePattern(
+        ArithmeticOperationKind.ADDITION, minuend, subtrahend,
+    )
+    with pytest.raises(ValueError, match="require a subtraction source pattern"):
+        replace(subtraction_rule, source_pattern=addition_source)
+
+    with pytest.raises(ValueError, match="distinct source bindings"):
+        SignedSubtractionBranchGuard(
+            minuend,
+            minuend,
+            SignedSubtractionBranch.MAGNITUDE_ADDITION,
+            ArithmeticDigitWidth(2),
+        )
+
+
+def test_signed_subtraction_branch_guard_is_an_admission_feature_not_a_procedure() -> None:
+    minuend = ArithmeticBindingName("minuend")
+    subtrahend = ArithmeticBindingName("subtrahend")
+    guard = SignedSubtractionBranchGuard(
+        minuend,
+        subtrahend,
+        SignedSubtractionBranch.MAGNITUDE_ADDITION,
+        ArithmeticDigitWidth(2),
+    )
+    rule = _subtraction_rule(guard)
+    generated = generate_arithmetic_strategy_candidates(
+        ArithmeticStrategyCatalogue((rule,)),
+        _repertoire(rule),
+        ArithmeticOperationKind.SUBTRACTION,
+        -37,
+        58,
+    )
+    assert isinstance(generated, ArithmeticStrategyGenerationComplete)
+    assert len(generated.candidates) == 1
+    witness = generated.candidates[0].witness
+    assert witness.replay() == -95
+    assert tuple(operation.kind for operation in witness.operations) == (
+        PrimitiveKind.SUBTRACTION,
+    )
+    refused = generate_arithmetic_strategy_candidates(
+        ArithmeticStrategyCatalogue((rule,)),
+        _repertoire(rule),
+        ArithmeticOperationKind.SUBTRACTION,
+        37,
+        58,
+    )
+    assert isinstance(refused, ArithmeticStrategyGenerationComplete)
+    assert refused.candidates == ()

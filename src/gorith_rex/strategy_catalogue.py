@@ -11,7 +11,12 @@ from enum import StrEnum
 from typing import TypeAlias, Union
 
 from .costs import PrimitiveOperation, expression_operations
-from .fluency import ColumnAdditionTrace, ColumnSubtractionTrace
+from .fluency import (
+    ColumnAdditionTrace,
+    ColumnSubtractionTrace,
+    SignedColumnSubtractionTrace,
+    SignedSubtractionBranch,
+)
 from .domain import (
     Difference,
     ExactQuotient,
@@ -245,6 +250,28 @@ class SubtractionBorrowCountGuard:
 
 
 @dataclass(frozen=True, slots=True)
+class SignedSubtractionBranchGuard:
+    """Match the exact signed-subtraction magnitude branch for ordered operands."""
+
+    minuend_binding: ArithmeticBindingName
+    subtrahend_binding: ArithmeticBindingName
+    expected_branch: SignedSubtractionBranch
+    max_operand_digits: ArithmeticDigitWidth
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.minuend_binding, ArithmeticBindingName) or not isinstance(
+            self.subtrahend_binding, ArithmeticBindingName,
+        ):
+            raise TypeError("signed subtraction branch guard requires typed source bindings")
+        if self.minuend_binding == self.subtrahend_binding:
+            raise ValueError("signed subtraction branch guard requires distinct source bindings")
+        if not isinstance(self.expected_branch, SignedSubtractionBranch):
+            raise TypeError("signed subtraction branch guard requires a SignedSubtractionBranch")
+        if not isinstance(self.max_operand_digits, ArithmeticDigitWidth):
+            raise TypeError("signed subtraction branch guard requires an ArithmeticDigitWidth")
+
+
+@dataclass(frozen=True, slots=True)
 class AlwaysApplicable:
     """Total guard that accepts every input in the source pattern's domain."""
 
@@ -295,6 +322,7 @@ ArithmeticStrategyGuard: TypeAlias = Union[
     OperandDigitAtPositionGuard,
     AdditionCarryCountGuard,
     SubtractionBorrowCountGuard,
+    SignedSubtractionBranchGuard,
     ExactDivisibilityGuard,
     "AllOfArithmeticGuards",
 ]
@@ -313,6 +341,7 @@ class AllOfArithmeticGuards:
             AlwaysApplicable, OperandDomainGuard, OperandParityGuard,
             OperandDigitCountGuard, OperandDigitAtPositionGuard,
             AdditionCarryCountGuard, SubtractionBorrowCountGuard,
+            SignedSubtractionBranchGuard,
             ExactDivisibilityGuard, AllOfArithmeticGuards,
         )) for guard in self.guards):
             raise TypeError("guard conjunction contains an unsupported guard")
@@ -416,6 +445,21 @@ def _subtraction_borrow_bindings(
     return ()
 
 
+def _signed_subtraction_branch_bindings(
+    guard: ArithmeticStrategyGuard,
+) -> tuple[tuple[ArithmeticBindingName, ArithmeticBindingName], ...]:
+    """Collect ordered signed-source binding pairs from a nested guard."""
+    if isinstance(guard, SignedSubtractionBranchGuard):
+        return ((guard.minuend_binding, guard.subtrahend_binding),)
+    if isinstance(guard, AllOfArithmeticGuards):
+        return tuple(
+            pair
+            for item in guard.guards
+            for pair in _signed_subtraction_branch_bindings(item)
+        )
+    return ()
+
+
 @dataclass(frozen=True, slots=True)
 class ArithmeticStrategyRule:
     """A versioned, typed declaration; it contains no executable host-language code."""
@@ -437,6 +481,7 @@ class ArithmeticStrategyRule:
             AlwaysApplicable, OperandDomainGuard, OperandParityGuard,
             OperandDigitCountGuard, OperandDigitAtPositionGuard,
             AdditionCarryCountGuard, SubtractionBorrowCountGuard,
+            SignedSubtractionBranchGuard,
             ExactDivisibilityGuard, AllOfArithmeticGuards,
         )):
             raise TypeError("strategy rule requires a closed typed guard")
@@ -470,6 +515,17 @@ class ArithmeticStrategyRule:
         if any(pair != source_bindings for pair in borrow_bindings):
             raise ValueError(
                 "subtraction borrow guard bindings must match ordered source operands"
+            )
+        signed_branch_bindings = _signed_subtraction_branch_bindings(self.guard)
+        if signed_branch_bindings and (
+            self.source_pattern.operation is not ArithmeticOperationKind.SUBTRACTION
+        ):
+            raise ValueError(
+                "signed subtraction branch guards require a subtraction source pattern"
+            )
+        if any(pair != source_bindings for pair in signed_branch_bindings):
+            raise ValueError(
+                "signed subtraction branch guard bindings must match ordered source operands"
             )
 
     @property
@@ -850,6 +906,14 @@ def _guard_holds(
         for subtraction_column in subtraction_trace.columns:
             borrow_count += subtraction_column.outgoing_borrow
         return borrow_count == guard.expected_borrows
+    if isinstance(guard, SignedSubtractionBranchGuard):
+        minuend = values[guard.minuend_binding]
+        subtrahend = values[guard.subtrahend_binding]
+        width_limit = 10 ** guard.max_operand_digits.value
+        if abs(minuend) >= width_limit or abs(subtrahend) >= width_limit:
+            return False
+        signed_trace = SignedColumnSubtractionTrace.from_operands(minuend, subtrahend)
+        return signed_trace.branch is guard.expected_branch
     if isinstance(guard, ExactDivisibilityGuard):
         divisor = values[guard.divisor_binding]
         return divisor != 0 and values[guard.dividend_binding] % divisor == 0
@@ -927,7 +991,7 @@ def _guard_bindings(guard: ArithmeticStrategyGuard) -> set[ArithmeticBindingName
         return {guard.binding}
     if isinstance(guard, AdditionCarryCountGuard):
         return {guard.left_binding, guard.right_binding}
-    if isinstance(guard, SubtractionBorrowCountGuard):
+    if isinstance(guard, (SubtractionBorrowCountGuard, SignedSubtractionBranchGuard)):
         return {guard.minuend_binding, guard.subtrahend_binding}
     if isinstance(guard, ExactDivisibilityGuard):
         return {guard.dividend_binding, guard.divisor_binding}

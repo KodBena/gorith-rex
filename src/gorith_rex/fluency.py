@@ -728,6 +728,11 @@ class SignedSubtractionResultSign(StrEnum):
     POSITIVE = "positive"
 
 
+class SignedSubtractionBranch(StrEnum):
+    MAGNITUDE_ADDITION = "magnitude_addition"
+    MAGNITUDE_DIFFERENCE = "magnitude_difference"
+
+
 def _signed_subtraction_result_sign(value: int) -> SignedSubtractionResultSign:
     if value < 0:
         return SignedSubtractionResultSign.NEGATIVE
@@ -852,6 +857,12 @@ class SignedColumnSubtractionTrace:
                 ),
             )
         return cls(minuend, subtrahend, operation)
+
+    @property
+    def branch(self) -> SignedSubtractionBranch:
+        if isinstance(self.magnitude_operation, SignedSubtractionMagnitudeAddition):
+            return SignedSubtractionBranch.MAGNITUDE_ADDITION
+        return SignedSubtractionBranch.MAGNITUDE_DIFFERENCE
 
     @property
     def result_sign(self) -> SignedSubtractionResultSign:
