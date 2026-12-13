@@ -233,12 +233,20 @@ algebra. Subtraction is now a source operation in the strategy catalogue.
 The immutable `ColumnSubtractionTrace` records exact units-first incoming and
 outgoing borrow transitions for natural-number subtraction with minuend at
 least the subtrahend, bounded to 64 digits; replay reconstructs the exact
-difference. The borrow guard is valid only for subtraction source patterns.
-These are exact feature predicates and replayable primitive semantics, not
-calibrated cost events or a claim that every subtraction strategy uses column
-subtraction. Exhaustive two-digit reference tests and boundary tests cover the
-new subtraction semantics. The parser, wider stateful procedures, and
-sum/product/dot expansion remain outstanding.
+difference. The borrow guard is valid only for subtraction source patterns and
+must use the source's ordered operand bindings. These are exact feature
+predicates and replayable primitive semantics, not calibrated cost events or
+a claim that every subtraction strategy uses column subtraction. Exhaustive
+two-digit reference tests and boundary tests cover the new subtraction
+semantics.
+
+The bounded TOML parser/elaborator is now implemented for the current closed
+typed subset. It produces an immutable `ArithmeticStrategyDocument` containing
+a catalogue and separately canonicalized repertoire, resolves every available
+rule/version, and rejects unsupported syntax or over-budget documents. It
+does not evaluate host-language expressions. The remaining parser gap is
+intentional: shifts, concatenation, cache state, and other unsupported
+semantics must not be smuggled through arithmetic templates.
 
 **Active work package: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22).** This stage is intentionally broad; keep one implementation branch and make progress in independently reviewable, type-checking/tested slices. Read both [issue #20's original body](https://github.com/KodBena/gorith-rex/issues/20) (the DSL motivation and submitted technique corpus) and its [final Stage 0–1 handoff comment](https://github.com/KodBena/gorith-rex/issues/20#issuecomment-7662099912) (what was implemented, review hardening, and next-stage sequencing). They are context, not the active assignment.
 

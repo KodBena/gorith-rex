@@ -243,6 +243,11 @@ from .strategy_catalogue import (
     ArithmeticParity,
     generate_arithmetic_strategy_candidates,
 )
+from .strategy_dsl import (
+    ArithmeticStrategyDocument,
+    ArithmeticStrategyDslError,
+    parse_arithmetic_strategy_toml,
+)
 from .expression import (
     expression_from_linear_form,
     render,
@@ -326,6 +331,9 @@ __all__ = [
     "TerminalPrimitiveFallback",
     "AdditionCarryCountGuard",
     "AllOfArithmeticGuards",
+    "ArithmeticStrategyDocument",
+    "ArithmeticStrategyDslError",
+    "parse_arithmetic_strategy_toml",
     "SubtractionBorrowCountGuard",
     "AlwaysApplicable",
     "ArithmeticDigitPosition",

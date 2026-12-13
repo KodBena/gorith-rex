@@ -255,7 +255,7 @@ expression rewrites. The immutable `ArithmeticStrategyCatalogue` is composed
 over Rex's existing exact `Expression` algebra and `expression_value`
 interpreter, but is never registered in `RewriteCatalogue` or the rewrite
 search frontier. Its rules describe a human-executable procedure for one
-binary addition or multiplication; rewrite rules continue to describe
+binary addition, subtraction, or multiplication; rewrite rules continue to describe
 value-preserving transformations of vector/dot-product expressions.
 
 A rule declaration contains:
@@ -308,11 +308,19 @@ Candidate generation is scoped to one exact binary source operation. Both
 catalogue size and repertoire size are bounded at 256; per-invocation rule
 inspection is bounded at 256 and generated candidates at 256 (default 64).
 The result distinguishes complete generation from truncation and retains
-typed rejection and truncation reasons. No text format or authoring UI is
-specified here: Stage 0 establishes semantics and type contracts, not a DSL
-parser. The initial template algebra is intentionally small; additional
-operations, stateful digit transducers, wider source patterns, and candidate
-families require separately verified typed extensions.
+typed rejection and truncation reasons. Stage 0 establishes semantics and
+type contracts before syntax. Stage 2 adds `parse_arithmetic_strategy_toml`,
+a version-1 UTF-8 TOML boundary that elaborates only this closed algebra. It
+accepts at most 64 KiB, 256 rules and repertoire entries, 4096 combined guard
+and template nodes, guard depth 16, and template depth 32. Every table has an
+exact key set; unsupported guards, operators, keys, malformed fields, and
+unresolved repertoire references are refused. The parser does not evaluate
+expressions, import callbacks, or invoke host-language code. It returns an
+`ArithmeticStrategyDocument` containing the resolved immutable catalogue and
+the separately canonicalized repertoire. The initial template algebra remains
+intentionally small; additional operations, stateful digit transducers, wider
+source patterns, and candidate families require separately verified typed
+extensions.
 
 The Stage 2 feature-guard extension adds the immutable
 ArithmeticDigitWidth bound (1–64 decimal digits) and the immutable

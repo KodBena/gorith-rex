@@ -78,4 +78,9 @@ source-identified sum trees (disjoint pairs, compensation and place-value
 groups), then source-identified product trees, then AxisId-preserving
 dot-product accumulation alternatives.
 
+The bounded version-1 TOML elaborator now serializes only the supported
+closed algebra. It is not a semantic escape hatch: shifts, concatenation,
+cache state, nonzero-digit counts, and other unsupported proposals remain
+refused until their own typed contracts exist.
+
 No provisional relative-cost coefficient is changed by this audit.
