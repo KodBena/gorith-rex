@@ -136,6 +136,22 @@ from .sum_strategies import (
     generate_sum_strategies,
     recognize_triangular_sequence,
 )
+from .dot_product_strategies import (
+    DotProductAdditionNode,
+    DotProductEvaluationNode,
+    DotProductOriginalOrderEvaluation,
+    DotProductPairRegroupingWitness,
+    DotProductReorganizationWitness,
+    DotProductTerm,
+    DotProductTermLeaf,
+    DotProductTreeCandidate,
+    DotProductTreeGeneration,
+    DotProductTreeGenerationComplete,
+    DotProductTreeGenerationTruncated,
+    DotProductTreeLimits,
+    DotProductTreeTruncationReason,
+    generate_dot_product_trees,
+)
 from .product_strategies import (
     ProductEvaluationNode,
     ProductFactor,
