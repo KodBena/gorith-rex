@@ -317,10 +317,13 @@ exact key set; unsupported guards, operators, keys, malformed fields, and
 unresolved repertoire references are refused. The parser does not evaluate
 expressions, import callbacks, or invoke host-language code. It returns an
 `ArithmeticStrategyDocument` containing the resolved immutable catalogue and
-the separately canonicalized repertoire. The initial template algebra remains
-intentionally small; additional operations, stateful digit transducers, wider
-source patterns, and candidate families require separately verified typed
-extensions.
+the separately canonicalized repertoire. A bounded two-digit make-next-ten
+compensation rule demonstrates that the existing template algebra can express
+(a+1)+(b-1) with explicit digit/domain guards and exact intermediate replay.
+This is one binary user-declared instance, not a general compensation tree or
+new cost primitive. The initial template algebra remains intentionally small;
+additional operations, stateful digit transducers, wider source patterns, and
+candidate families require separately verified typed extensions.
 
 The Stage 2 feature-guard extension adds the immutable
 ArithmeticDigitWidth bound (1–64 decimal digits) and the immutable

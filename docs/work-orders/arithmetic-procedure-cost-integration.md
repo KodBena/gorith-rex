@@ -247,6 +247,14 @@ rule/version, and rejects unsupported syntax or over-budget documents. It
 does not evaluate host-language expressions. Shifts, concatenation, cache
 state, and other unsupported semantics remain refused.
 
+The parser tests also verify a narrowly guarded, two-digit "make the first
+addend the next ten" compensation rule: (39 + 1) + (28 - 1) = 67. Its
+digit-count, final-digit, and positive-domain guards bound the inputs; its
+ordinary typed expression template retains and replays all three actual
+operations. This verifies one binary compensation instance in the declarative
+DSL. It is not a general compensation/bridging tree family and introduces no
+measured compensation coefficient.
+
 The sum generator now recognizes bounded same-place-value source pairs (each
 operand is exactly one nonzero digit at the same non-units place), and enumerates
 bounded combinations of disjoint recognized source pairs, with typed witnesses

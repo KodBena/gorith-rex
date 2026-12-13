@@ -182,3 +182,68 @@ def test_toml_parser_refuses_boolean_and_out_of_range_numeric_fields() -> None:
         parse_arithmetic_strategy_toml(_DOCUMENT.replace(
             "expected_digit = 1", "expected_digit = 10",
         ))
+
+
+_COMPENSATION_DOCUMENT = """
+format_version = 1
+
+[[rules]]
+id = "user.addition.make-next-ten"
+version = 1
+operation = "addition"
+left_binding = "left"
+right_binding = "right"
+guard = { kind = "all_of", guards = [
+  { kind = "digit_count", binding = "left", expected_digits = 2, max_operand_digits = 2 },
+  { kind = "digit_at_position", binding = "left", position = 0, expected_digit = 9, max_operand_digits = 2 },
+  { kind = "digit_count", binding = "right", expected_digits = 2, max_operand_digits = 2 },
+  { kind = "domain", binding = "right", domain = "positive" }
+] }
+procedure = { kind = "apply", operator = "addition", left = { kind = "apply", operator = "addition", left = { kind = "binding", name = "left" }, right = { kind = "constant", value = 1 } }, right = { kind = "apply", operator = "subtraction", left = { kind = "binding", name = "right" }, right = { kind = "constant", value = 1 } } }
+
+[repertoire]
+available = [{ id = "user.addition.make-next-ten", version = 1 }]
+"""
+
+
+def test_bounded_compensation_rule_replays_each_adjustment_operation() -> None:
+    document = parse_arithmetic_strategy_toml(_COMPENSATION_DOCUMENT)
+    generated = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.ADDITION,
+        39,
+        28,
+    )
+    assert isinstance(generated, ArithmeticStrategyGenerationComplete)
+    assert len(generated.candidates) == 1
+    witness = generated.candidates[0].witness
+    assert witness.result == witness.replay() == 67
+    assert tuple(operation.kind.value for operation in witness.operations) == (
+        "addition", "subtraction", "addition",
+    )
+    assert tuple(operation.operands for operation in witness.operations) == (
+        (39, 1),
+        (28, 1),
+        (40, 27),
+    )
+
+    refused_zero = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.ADDITION,
+        39,
+        0,
+    )
+    assert isinstance(refused_zero, ArithmeticStrategyGenerationComplete)
+    assert refused_zero.candidates == ()
+
+    refused_wrong_place = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.ADDITION,
+        38,
+        28,
+    )
+    assert isinstance(refused_wrong_place, ArithmeticStrategyGenerationComplete)
+    assert refused_wrong_place.candidates == ()

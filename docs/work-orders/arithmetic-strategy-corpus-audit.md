@@ -36,7 +36,7 @@ semantic or cognitive distinction remains unspecified.
 | Trailing-zero count | One integer | Zero needs an explicit convention | No typed feature | No cost evidence | No bound | Ambiguous |
 | Powers of two | One integer | Sign, zero, and positive-domain semantics | No typed feature/witness | No cost evidence | No bound | Unsupported |
 | Roundness | One integer plus base/policy | Base and trailing-zero semantics need declaration | "Round" has multiple meanings; no typed feature | No cost evidence | No bound | Ambiguous |
-| Compensation / bridging | Usually two source operands; may be multi-step | Exact base, direction, and correction ranges | No compensation step algebra or inverse-correction witness | No empirical execution/recognition evidence | No multi-step procedure bound | Unsupported |
+| Compensation / bridging | Binary addition pair for the verified subset; more general methods may use several source terms | Verified instance: first addend has exactly two digits ending in 9; second addend is positive and exactly two digits | Versioned declarative rule expresses (a+1)+(b-1) with a bounded typed guard and exact three-operation replay witness. General bases, directions, adjustments, and n-ary compensation trees have no dedicated algebra/witness | Existing declarative-rule execution / recognition / selection cost hooks; no compensation-specific empirical coefficient | Current parser and template bounds plus two-digit guards for this instance; no general multi-step compensation bound | Ambiguous: one bounded binary instance is supported; the general family is not |
 | Near doubles | Two addends or multiplicands plus a derived step | Existing addition near-double requires adjacent non-negative addends; multiplication has typed derivations | Existing NearDoubleAdditionExecution, product doubling/factor increment procedures and witnesses | Existing ArithmeticStrategyCostModel | Existing repetition/candidate limits | Supported in existing built-in procedure layer; not a new DSL primitive |
 | Special multipliers | Two factors, pattern-specific | Per-multiplier factor domain/identity needed | No generic source pattern or procedure-step union | No technique-specific cost evidence | No family bound | Unsupported |
 | Near-base multiplication | Two factors and explicit base | Factor ranges, signed deviations, exact correction required | No typed base/deviation primitives or correction trace | No measured or explicit cost | No step bound | Unsupported |
@@ -85,5 +85,11 @@ The bounded version-1 TOML elaborator now serializes only the supported
 closed algebra. It is not a semantic escape hatch: shifts, concatenation,
 cache state, nonzero-digit counts, and other unsupported proposals remain
 refused until their own typed contracts exist.
+
+The bounded two-digit make-next-ten compensation instance is verified through
+the existing declarative-rule algebra: guarded adjustment operands and an exact
+replay witness preserve the three intermediate operations. General
+compensation, arbitrary adjustment bases, and compensation reduction trees
+remain separate semantic work.
 
 No provisional relative-cost coefficient is changed by this audit.
