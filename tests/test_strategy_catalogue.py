@@ -571,6 +571,18 @@ def test_subtraction_borrow_guard_enforces_domain_width_and_source_shape() -> No
             minuend, minuend, 0, ArithmeticDigitWidth(2),
         )
 
+    rule = _subtraction_rule(guard)
+    reversed_guard = SubtractionBorrowCountGuard(
+        subtrahend, minuend, 0, ArithmeticDigitWidth(2),
+    )
+    with pytest.raises(ValueError, match="match ordered source operands"):
+        replace(rule, guard=reversed_guard)
+
+    nested_rule = _subtraction_rule(AllOfArithmeticGuards((
+        guard, AlwaysApplicable(),
+    )))
+    assert nested_rule.source_pattern.operation is ArithmeticOperationKind.SUBTRACTION
+
 
 def test_subtraction_source_pattern_generates_exact_replayable_candidate() -> None:
     minuend = ArithmeticBindingName("minuend")

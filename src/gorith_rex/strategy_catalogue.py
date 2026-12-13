@@ -401,6 +401,21 @@ def _guard_contains_feature(
     return False
 
 
+def _subtraction_borrow_bindings(
+    guard: ArithmeticStrategyGuard,
+) -> tuple[tuple[ArithmeticBindingName, ArithmeticBindingName], ...]:
+    """Collect ordered minuend/subtrahend pairs from a possibly nested guard."""
+    if isinstance(guard, SubtractionBorrowCountGuard):
+        return ((guard.minuend_binding, guard.subtrahend_binding),)
+    if isinstance(guard, AllOfArithmeticGuards):
+        return tuple(
+            pair
+            for item in guard.guards
+            for pair in _subtraction_borrow_bindings(item)
+        )
+    return ()
+
+
 @dataclass(frozen=True, slots=True)
 class ArithmeticStrategyRule:
     """A versioned, typed declaration; it contains no executable host-language code."""
@@ -443,11 +458,19 @@ class ArithmeticStrategyRule:
             and self.source_pattern.operation is not ArithmeticOperationKind.ADDITION
         ):
             raise ValueError("addition carry guards require an addition source pattern")
-        if (
-            _guard_contains_feature(self.guard, SubtractionBorrowCountGuard)
-            and self.source_pattern.operation is not ArithmeticOperationKind.SUBTRACTION
+        borrow_bindings = _subtraction_borrow_bindings(self.guard)
+        if borrow_bindings and (
+            self.source_pattern.operation is not ArithmeticOperationKind.SUBTRACTION
         ):
             raise ValueError("subtraction borrow guards require a subtraction source pattern")
+        source_bindings = (
+            self.source_pattern.left_binding,
+            self.source_pattern.right_binding,
+        )
+        if any(pair != source_bindings for pair in borrow_bindings):
+            raise ValueError(
+                "subtraction borrow guard bindings must match ordered source operands"
+            )
 
     @property
     def reference(self) -> ArithmeticStrategyRuleRef:
