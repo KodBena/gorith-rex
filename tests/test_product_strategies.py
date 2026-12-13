@@ -113,7 +113,7 @@ def test_product_tree_contract_rejects_duplicate_or_invalid_factor_identity() ->
         ))
     with pytest.raises(ValueError, match="non-negative"):
         ProductFactor(ProductFactorIdentity((1,)), -1)
-    with pytest.raises(TypeError, match="exact non-negative integers"):
+    with pytest.raises(TypeError, match="exact integer"):
         ProductFactor(ProductFactorIdentity((1,)), True)
 
 

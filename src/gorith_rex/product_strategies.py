@@ -37,8 +37,10 @@ class ProductFactor:
     def __post_init__(self) -> None:
         if not isinstance(self.identity, ProductFactorIdentity):
             raise TypeError("product factor requires a ProductFactorIdentity")
-        if type(self.value) is not int or self.value < 0:
-            raise ValueError("product factors must be exact non-negative integers")
+        if type(self.value) is not int:
+            raise TypeError("product factor value must be an exact integer")
+        if self.value < 0:
+            raise ValueError("product factors must be non-negative integers")
 
 
 @dataclass(frozen=True, slots=True)
