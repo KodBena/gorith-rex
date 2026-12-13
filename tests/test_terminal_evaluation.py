@@ -96,7 +96,10 @@ from gorith_rex.strategy_costs import (
     StrategySelectionEvidence,
 )
 from gorith_rex.sum_strategies import (
-    MultiPairRegroupingWitness, PairRegroupingWitness, OriginalOrderEvaluation,
+    MultiPairRegroupingWitness,
+    NoPairRecognition,
+    PairRegroupingWitness,
+    OriginalOrderEvaluation,
 )
 from gorith_rex.rules.api import RewriteApplication
 
