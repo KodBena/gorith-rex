@@ -424,6 +424,31 @@ def test_place_value_recognition_refuses_ambiguous_or_unbounded_shapes() -> None
         PlaceValueGroupRecognition(left, right, 300, 400, 2)  # type: ignore[arg-type]
 
 
+def test_place_value_group_recognition_is_priced_by_injected_cost_model() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("three-hundreds"), 300),
+        SumAddend(SumAddendIdentity("seven-units"), 7),
+        SumAddend(SumAddendIdentity("four-hundreds"), 400),
+    )
+    generation = generate_sum_strategies(addends, profile())
+    assert isinstance(generation, SumStrategyGenerationComplete)
+
+    # The injected model's recognition charge is synthetic, not a calibrated coefficient.
+    ranked = price_sum_strategies(generation, DeterministicStrategyCosts())
+    assert isinstance(ranked, SumStrategyRankingComplete)
+    selected = next(
+        item for item in ranked.ranked
+        if isinstance(item.strategy.reorganization, PairRegroupingWitness)
+        and any(
+            isinstance(node.recognition, PlaceValueGroupRecognition)
+            for node in _walk(item.strategy.root)
+        )
+    )
+    assert selected.strategy.result == 707
+    assert selected.breakdown.recognition == Cost.parse(2)
+    assert selected.breakdown.reorganization == Cost.parse(1)
+
+
 def test_sum_generation_groups_multiple_disjoint_source_pairs() -> None:
     addends = (
         SumAddend(SumAddendIdentity("six"), 6),
