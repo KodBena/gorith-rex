@@ -112,6 +112,7 @@ from gorith_rex import (
     default_catalogue,
     expression_cost,
     expression_operations,
+    expression_value,
     default_evaluation_planner,
     load_default_cost_profile,
     optimize,
