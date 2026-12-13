@@ -24,6 +24,7 @@ from gorith_rex import (
     ArithmeticStrategyGenerationTruncated,
     CostedDeclarativeArithmeticStrategy,
     CostedMultiplicationProcedure,
+    CostedProductTree,
     CostedSumStrategy,
     ArithmeticStrategyCostModel,
     ArithmeticStrategyLimits,
@@ -51,6 +52,15 @@ from gorith_rex import (
     MeasuredFactFluency,
     MultiPairRegroupingWitness,
     MultiplicationStrategyLimits,
+    ProductFactorIdentity,
+    ProductOriginalOrderEvaluation,
+    ProductPairRegroupingWitness,
+    ProductTreeGenerationComplete,
+    ProductTreeGenerationTruncated,
+    ProductTreeLimits,
+    ProductEvaluationNode,
+    ProductFactorLeaf,
+    ProductMultiplicationNode,
     NoReorganization,
     OperandDomainGuard,
     PatternFallbackReason,
@@ -204,6 +214,10 @@ class SyntheticStrategyCosts(ArithmeticStrategyCostModel):
         return Cost.parse(1)
 
     def reorganization_cost(self, evidence: StrategyReorganizationEvidence) -> Cost:
+        if isinstance(evidence, ProductPairRegroupingWitness):
+            return Cost.parse(2)
+        if isinstance(evidence, ProductOriginalOrderEvaluation):
+            return Cost.parse(0)
         if isinstance(evidence, MultiPairRegroupingWitness):
             return Cost.parse(2 * len(evidence.selected_pairs))
         if isinstance(evidence, PairRegroupingWitness):
@@ -222,6 +236,7 @@ def _model(
     catalogue: ArithmeticStrategyCatalogue = ArithmeticStrategyCatalogue(()),
     repertoire: ArithmeticStrategyRepertoire = ArithmeticStrategyRepertoire(()),
     strategy_limits: ArithmeticStrategyLimits = ArithmeticStrategyLimits(),
+    product_tree_limits: ProductTreeLimits = ProductTreeLimits(),
 ) -> ProcedureAwareCostModel:
     return ProcedureAwareCostModel(
         load_default_cost_profile(),
@@ -230,6 +245,7 @@ def _model(
         catalogue,
         repertoire,
         strategy_limits=strategy_limits,
+        product_tree_limits=product_tree_limits,
     )
 
 

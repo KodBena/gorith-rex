@@ -136,6 +136,21 @@ def test_product_tree_limits_are_typed_and_bounded() -> None:
         ProductTreeLimits(max_factors=65)
 
 
+def test_product_tree_node_pricing_budget_truncates_generated_trees() -> None:
+    factors = _factors((2, 3, 4))
+    generated = generate_product_trees(
+        factors, ProductTreeLimits(max_node_pricing_probes=4),
+    )
+    assert isinstance(generated, ProductTreeGenerationTruncated)
+    assert generated.reasons == (ProductTreeTruncationReason.NODE_PRICING_LIMIT,)
+    assert len(generated.candidates) == 2
+
+    with pytest.raises(ValueError, match="cannot price the mandatory baseline"):
+        generate_product_trees(
+            factors, ProductTreeLimits(max_node_pricing_probes=1),
+        )
+
+
 def test_product_tree_source_factor_bound_is_enforced() -> None:
     factors = _factors(tuple(1 for _ in range(5)))
     with pytest.raises(ValueError, match="configured factor limit"):

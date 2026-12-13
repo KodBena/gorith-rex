@@ -33,6 +33,7 @@ from gorith_rex import (
     MultiplicationStrategyLimits,
     MultiPairGroupingSelectionEvidence,
     MultiPairRegroupingWitness,
+    ProductPairRegroupingWitness,
     NearDoubleAdditionExecution,
     PairRegroupingWitness,
     PlaceValueGroupRecognition,
@@ -610,7 +611,11 @@ class DeterministicStrategyCosts:
 
     def reorganization_cost(self, evidence: object) -> Cost:
         return Cost.parse(int(isinstance(
-            evidence, (PairRegroupingWitness, MultiPairRegroupingWitness),
+            evidence, (
+                PairRegroupingWitness,
+                MultiPairRegroupingWitness,
+                ProductPairRegroupingWitness,
+            ),
         )))
 
     def working_memory_cost(self, footprint: WorkingMemoryFootprint) -> Cost:

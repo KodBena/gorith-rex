@@ -194,6 +194,7 @@ class ProductTreeCandidate:
 class ProductTreeTruncationReason(StrEnum):
     PAIR_PROBE_LIMIT = "pair_probe_limit"
     CANDIDATE_LIMIT = "candidate_limit"
+    NODE_PRICING_LIMIT = "node_pricing_limit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +204,7 @@ class ProductTreeLimits:
     max_pair_probes: int = 256
     max_candidates: int = 256
     max_factors: int = 64
+    max_node_pricing_probes: int = 4096
 
     def __post_init__(self) -> None:
         if type(self.max_pair_probes) is not int or not 1 <= self.max_pair_probes <= 256:
@@ -211,6 +213,11 @@ class ProductTreeLimits:
             raise ValueError("product tree candidate limit must be between 1 and 256")
         if type(self.max_factors) is not int or not 2 <= self.max_factors <= 64:
             raise ValueError("product factor limit must be between 2 and 64")
+        if (
+            type(self.max_node_pricing_probes) is not int
+            or not 1 <= self.max_node_pricing_probes <= 16_128
+        ):
+            raise ValueError("product node-pricing probe limit must be between 1 and 16128")
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +266,11 @@ def generate_product_trees(
     _validate_product_factors(factors)
     if len(factors) > limits.max_factors:
         raise ValueError("source product exceeds the configured factor limit")
+    nodes_per_candidate = len(factors) - 1
+    if limits.max_node_pricing_probes < nodes_per_candidate:
+        raise ValueError(
+            "product node-pricing probe limit cannot price the mandatory baseline tree"
+        )
 
     original_order = tuple(factor.identity for factor in factors)
     baseline_root = _left_fold_product_tree(factors)
@@ -272,6 +284,7 @@ def generate_product_trees(
     reasons: list[ProductTreeTruncationReason] = []
     pairs_examined = 0
     candidate_limit_reached = False
+    node_pricing_limit_reached = False
     total_pairs = len(factors) * (len(factors) - 1) // 2
 
     for left_index in range(len(factors)):
@@ -296,12 +309,17 @@ def generate_product_trees(
             if len(candidates) >= limits.max_candidates:
                 candidate_limit_reached = True
                 break
+            if (len(candidates) + 1) * nodes_per_candidate > limits.max_node_pricing_probes:
+                node_pricing_limit_reached = True
+                break
             candidates.append(candidate)
-        if reasons or candidate_limit_reached:
+        if reasons or candidate_limit_reached or node_pricing_limit_reached:
             break
 
     if candidate_limit_reached:
         reasons.append(ProductTreeTruncationReason.CANDIDATE_LIMIT)
+    if node_pricing_limit_reached:
+        reasons.append(ProductTreeTruncationReason.NODE_PRICING_LIMIT)
     if pairs_examined < total_pairs and not reasons:
         reasons.append(ProductTreeTruncationReason.PAIR_PROBE_LIMIT)
 

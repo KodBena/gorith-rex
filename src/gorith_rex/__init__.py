@@ -159,6 +159,12 @@ from .strategy_costs import (
     ArithmeticStrategyCostModel,
     CostedDeclarativeArithmeticStrategy,
     CostedMultiplicationProcedure,
+    CostedProductNodeProcedure,
+    CostedProductTree,
+    ProductNodeProcedureCostBreakdown,
+    ProductNodeProcedurePricing,
+    ProductNodeProcedureSelectionEvidence,
+    ProductTreeSelectionEvidence,
     CostedSumStrategy,
     MultiplicationStrategyRankingComplete,
     MultiplicationStrategyRankingIncomplete,
@@ -177,6 +183,8 @@ from .strategy_costs import (
     price_sum_strategies,
     price_declarative_arithmetic_strategy,
     price_multiplication_procedure_candidate,
+    price_product_node_procedure_candidate,
+    price_product_tree_candidate,
     price_sum_strategy_candidate,
 )
 from .terminal_evaluation import (

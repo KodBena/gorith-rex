@@ -13,7 +13,17 @@ from .domain import Difference, ExactQuotient, Expression, IntegerLiteral, Produ
 from .strategy_catalogue import (
     ArithmeticProcedureExecutionWitness,
     ArithmeticStrategyCandidate,
+    ArithmeticStrategyGeneration,
+    ArithmeticStrategyGenerationComplete,
+    ArithmeticStrategyGenerationTruncated,
     ArithmeticStrategyRuleRef,
+)
+from .product_strategies import (
+    ProductEvaluationNode,
+    ProductFactorLeaf,
+    ProductMultiplicationNode,
+    ProductReorganizationWitness,
+    ProductTreeCandidate,
 )
 from .fluency import (
     ColumnAdditionTrace, EstimatedFallbackFact, FactFluencyLookup,
@@ -56,11 +66,55 @@ class MultiplicationChoiceSelectionEvidence:
             raise TypeError("multiplication candidate completeness must be boolean")
 
 
+@dataclass(frozen=True, slots=True)
+class ProductNodeProcedureSelectionEvidence:
+    """One local procedure selection for a multiplication node inside a product tree."""
+
+    product_strategy_id: str
+    tree_path: tuple[int, ...]
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.product_strategy_id, str) or not self.product_strategy_id.strip():
+            raise ValueError("product-node selection requires a product strategy identity")
+        if not isinstance(self.tree_path, tuple) or any(
+            type(index) is not int or index not in (0, 1) for index in self.tree_path
+        ):
+            raise ValueError("product-node tree path must contain only binary child indices")
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("product-node selection requires at least one candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("product-node selection requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("product-node candidate completeness must be boolean")
+
+
+@dataclass(frozen=True, slots=True)
+class ProductTreeSelectionEvidence:
+    """One selection event over the generated source-identified product trees."""
+
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+
+    def __post_init__(self) -> None:
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("product-tree selection requires at least one candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("product-tree selection requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("product-tree candidate completeness must be boolean")
+
+
 StrategySelectionDetail: TypeAlias = (
     ExpressionOrderSelectionEvidence
     | PairGroupingSelectionEvidence
     | MultiPairGroupingSelectionEvidence
     | MultiplicationChoiceSelectionEvidence
+    | ProductNodeProcedureSelectionEvidence
+    | ProductTreeSelectionEvidence
     | TriangularPatternSelectionEvidence
     | ArithmeticStrategyRuleRef
 )
@@ -99,6 +153,7 @@ StrategyReorganizationEvidence: TypeAlias = (
     | OriginalOrderEvaluation
     | PairRegroupingWitness
     | MultiPairRegroupingWitness
+    | ProductReorganizationWitness
 )
 
 
@@ -289,6 +344,202 @@ class CostedMultiplicationProcedure:
 
 
 @dataclass(frozen=True, slots=True)
+class ProductNodeProcedureCostBreakdown:
+    """Local costs for one binary product-node procedure, excluding tree context."""
+
+    retrieval: Cost
+    procedure_execution: Cost
+    recognition: Cost
+    selection: Cost
+
+    def __post_init__(self) -> None:
+        if any(not isinstance(item, Cost) for item in (
+            self.retrieval, self.procedure_execution, self.recognition, self.selection,
+        )):
+            raise TypeError("product-node procedure breakdown requires Cost values")
+
+    @property
+    def total(self) -> Cost:
+        return self.retrieval + self.procedure_execution + self.recognition + self.selection
+
+
+ProductNodeProcedureCandidate: TypeAlias = (
+    MultiplicationProcedureCandidate | ArithmeticStrategyCandidate
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CostedProductNodeProcedure:
+    """One priced binary procedure candidate at an exact internal product-tree node."""
+
+    candidate: ProductNodeProcedureCandidate
+    selection_evidence: ProductNodeProcedureSelectionEvidence
+    breakdown: ProductNodeProcedureCostBreakdown
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate, (
+            MultiplicationProcedureCandidate, ArithmeticStrategyCandidate,
+        )):
+            raise TypeError("product-node procedure requires a typed multiplication candidate")
+        if not isinstance(self.selection_evidence, ProductNodeProcedureSelectionEvidence):
+            raise TypeError("product-node procedure requires local selection evidence")
+        if not isinstance(self.breakdown, ProductNodeProcedureCostBreakdown):
+            raise TypeError("product-node procedure requires a local cost breakdown")
+        if self.strategy_id != self.selection_evidence.selected_strategy_id:
+            raise ValueError("product-node candidate and selection strategy identities differ")
+
+    @property
+    def strategy_id(self) -> str:
+        return self.candidate.strategy_id
+
+    @property
+    def operands(self) -> tuple[int, int]:
+        if isinstance(self.candidate, MultiplicationProcedureCandidate):
+            return self.candidate.target.left_operand, self.candidate.target.right_operand
+        return (
+            self.candidate.witness.bindings[0].value,
+            self.candidate.witness.bindings[1].value,
+        )
+
+    @property
+    def result(self) -> int:
+        if isinstance(self.candidate, MultiplicationProcedureCandidate):
+            return self.candidate.target.value
+        return self.candidate.witness.result
+
+
+@dataclass(frozen=True, slots=True)
+class ProductNodeProcedurePricing:
+    """All local procedure alternatives for one tree node, including generation status."""
+
+    product_strategy_id: str
+    tree_path: tuple[int, ...]
+    node: ProductMultiplicationNode
+    alternatives: tuple[CostedProductNodeProcedure, ...]
+    candidate_generation: tuple[MultiplicationGenerationResult, ArithmeticStrategyGeneration]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.product_strategy_id, str) or not self.product_strategy_id.strip():
+            raise ValueError("product-node pricing requires a product strategy identity")
+        if not isinstance(self.tree_path, tuple) or any(
+            type(index) is not int or index not in (0, 1) for index in self.tree_path
+        ):
+            raise ValueError("product-node pricing path must contain only binary child indices")
+        if not isinstance(self.node, ProductMultiplicationNode):
+            raise TypeError("product-node pricing requires a multiplication tree node")
+        if not isinstance(self.alternatives, tuple) or not self.alternatives:
+            raise ValueError("product-node pricing requires at least one viable procedure")
+        if any(not isinstance(item, CostedProductNodeProcedure) for item in self.alternatives):
+            raise TypeError("product-node pricing contains an invalid procedure alternative")
+        if not isinstance(self.candidate_generation, tuple) or len(self.candidate_generation) != 2:
+            raise TypeError("product-node pricing requires both multiplication and declarative generation")
+        multiplication_generation, declarative_generation = self.candidate_generation
+        if not isinstance(
+            multiplication_generation,
+            (MultiplicationGenerationComplete, MultiplicationGenerationTruncated),
+        ):
+            raise TypeError("product-node pricing contains invalid multiplication generation evidence")
+        if not isinstance(
+            declarative_generation,
+            (ArithmeticStrategyGenerationComplete, ArithmeticStrategyGenerationTruncated),
+        ):
+            raise TypeError("product-node pricing contains invalid declarative generation evidence")
+        expected_count = (
+            len(multiplication_generation.candidates)
+            + len(declarative_generation.candidates)
+        )
+        if expected_count == 0:
+            raise ValueError("product-node pricing cannot have zero generated procedure candidates")
+        complete = (
+            isinstance(multiplication_generation, MultiplicationGenerationComplete)
+            and isinstance(declarative_generation, ArithmeticStrategyGenerationComplete)
+        )
+        expected_ids = {
+            candidate.strategy_id
+            for candidate in (
+                *multiplication_generation.candidates,
+                *declarative_generation.candidates,
+            )
+        }
+        actual_ids = {item.strategy_id for item in self.alternatives}
+        if (
+            actual_ids != expected_ids
+            or len(actual_ids) != len(self.alternatives)
+            or len(self.alternatives) != expected_count
+        ):
+            raise ValueError("product-node pricing must retain every generated procedure candidate")
+        expected_order = tuple(sorted(
+            self.alternatives,
+            key=lambda item: (item.breakdown.total.amount, item.strategy_id),
+        ))
+        if expected_order != self.alternatives:
+            raise ValueError("product-node procedure alternatives must be cost-ranked deterministically")
+        if any(
+            item.selection_evidence.product_strategy_id != self.product_strategy_id
+            or item.selection_evidence.tree_path != self.tree_path
+            or item.selection_evidence.candidate_count != expected_count
+            or item.selection_evidence.candidate_generation_complete is not complete
+            for item in self.alternatives
+        ):
+            raise ValueError("product-node alternatives do not share their exact selection boundary")
+        if any(
+            item.operands != (self.node.left_operand, self.node.right_operand)
+            or item.result != self.node.value
+            for item in self.alternatives
+        ):
+            raise ValueError("product-node procedure candidate does not match the exact tree operands")
+
+    @property
+    def selected(self) -> CostedProductNodeProcedure:
+        return self.alternatives[0]
+
+    @property
+    def candidate_generation_complete(self) -> bool:
+        return all(isinstance(item, (
+            MultiplicationGenerationComplete,
+            ArithmeticStrategyGenerationComplete,
+        )) for item in self.candidate_generation)
+
+
+@dataclass(frozen=True, slots=True)
+class CostedProductTree:
+    """One complete product tree priced at every internal binary multiplication node."""
+
+    candidate: ProductTreeCandidate
+    node_pricings: tuple[ProductNodeProcedurePricing, ...]
+    selection_evidence: ProductTreeSelectionEvidence
+    breakdown: ArithmeticStrategyCostBreakdown
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate, ProductTreeCandidate):
+            raise TypeError("costed product tree requires a verified ProductTreeCandidate")
+        if not isinstance(self.node_pricings, tuple) or any(
+            not isinstance(item, ProductNodeProcedurePricing) for item in self.node_pricings
+        ):
+            raise TypeError("costed product tree requires immutable typed node pricing")
+        expected_nodes = _product_tree_nodes(self.candidate.root)
+        actual_nodes = tuple((item.tree_path, item.node) for item in self.node_pricings)
+        if actual_nodes != expected_nodes:
+            raise ValueError("costed product tree must price every internal node exactly once in evaluation order")
+        if any(item.product_strategy_id != self.candidate.strategy_id for item in self.node_pricings):
+            raise ValueError("product-node pricing belongs to a different product-tree strategy")
+        if not isinstance(self.selection_evidence, ProductTreeSelectionEvidence):
+            raise TypeError("costed product tree requires typed tree-selection evidence")
+        if self.selection_evidence.selected_strategy_id != self.candidate.strategy_id:
+            raise ValueError("product-tree candidate and selection evidence disagree")
+        if self.selection_evidence.candidate_generation_complete and any(
+            not item.candidate_generation_complete for item in self.node_pricings
+        ):
+            raise ValueError("complete product-tree choice contains incomplete node generation")
+        if not isinstance(self.breakdown, ArithmeticStrategyCostBreakdown):
+            raise TypeError("costed product tree requires an ArithmeticStrategyCostBreakdown")
+
+    @property
+    def strategy_id(self) -> str:
+        return self.candidate.strategy_id
+
+
+@dataclass(frozen=True, slots=True)
 class MultiplicationStrategyRankingComplete:
     ranked: tuple[CostedMultiplicationProcedure, ...]
 
@@ -407,6 +658,156 @@ def price_multiplication_procedure_candidate(
     return CostedMultiplicationProcedure(
         candidate,
         _price_multiplication_candidate(candidate, cost_model, selection_evidence),
+    )
+
+
+def price_product_node_procedure_candidate(
+    candidate: ProductNodeProcedureCandidate,
+    cost_model: ArithmeticStrategyCostModel,
+    selection_evidence: ProductNodeProcedureSelectionEvidence,
+) -> CostedProductNodeProcedure:
+    """Price only local binary procedure components; tree costs are priced once outside."""
+    if not isinstance(candidate, (
+        MultiplicationProcedureCandidate, ArithmeticStrategyCandidate,
+    )):
+        raise TypeError("product-node pricing requires a typed binary multiplication candidate")
+    if not isinstance(selection_evidence, ProductNodeProcedureSelectionEvidence):
+        raise TypeError("product-node pricing requires typed local selection evidence")
+    _validate_strategy_cost_model(cost_model)
+
+    if isinstance(candidate, MultiplicationProcedureCandidate):
+        retrieval: list[RetrievableFactFluency] = []
+        procedural_only: list[ProceduralOnlyFact] = []
+        traces: list[ColumnAdditionTrace] = []
+        _collect_multiplication_procedure(
+            candidate.procedure, retrieval, procedural_only, traces,
+        )
+        recognition: tuple[PatternRecognitionEvidence, ...] = (
+            ()
+            if isinstance(candidate.recognition, NoPatternRecognition)
+            else (candidate.recognition,)
+        )
+        breakdown = ProductNodeProcedureCostBreakdown(
+            cost_model.retrieval_cost(tuple(retrieval)),
+            cost_model.procedure_execution_cost(tuple(traces), tuple(procedural_only)),
+            cost_model.recognition_cost(recognition),
+            cost_model.selection_cost(selection_evidence),
+        )
+    else:
+        witness = candidate.witness
+        breakdown = ProductNodeProcedureCostBreakdown(
+            cost_model.retrieval_cost(()),
+            cost_model.declarative_rule_execution_cost(witness),
+            cost_model.recognition_cost((ArithmeticRuleRecognition(witness),)),
+            cost_model.selection_cost(selection_evidence),
+        )
+    return CostedProductNodeProcedure(candidate, selection_evidence, breakdown)
+
+
+def price_product_tree_candidate(
+    candidate: ProductTreeCandidate,
+    node_pricings: tuple[ProductNodeProcedurePricing, ...],
+    cost_model: ArithmeticStrategyCostModel,
+    selection_evidence: ProductTreeSelectionEvidence,
+) -> CostedProductTree:
+    """Aggregate all selected internal-node procedures with one tree-level cost."""
+    if not isinstance(candidate, ProductTreeCandidate):
+        raise TypeError("product-tree pricing requires a ProductTreeCandidate")
+    if not isinstance(node_pricings, tuple):
+        raise TypeError("product-tree node pricing must be immutable")
+    if not isinstance(selection_evidence, ProductTreeSelectionEvidence):
+        raise TypeError("product-tree pricing requires typed selection evidence")
+    _validate_strategy_cost_model(cost_model)
+    if any(item.product_strategy_id != candidate.strategy_id for item in node_pricings):
+        raise ValueError("product-tree node pricing belongs to a different candidate")
+    expected_nodes = _product_tree_nodes(candidate.root)
+    if tuple((item.tree_path, item.node) for item in node_pricings) != expected_nodes:
+        raise ValueError("product-tree pricing must cover every internal multiplication node")
+
+    selected = tuple(item.selected for item in node_pricings)
+    retrieval = sum((item.breakdown.retrieval for item in selected), Cost.parse(0))
+    procedure_execution = sum(
+        (item.breakdown.procedure_execution for item in selected), Cost.parse(0),
+    )
+    recognition = sum((item.breakdown.recognition for item in selected), Cost.parse(0))
+    local_selection = sum((item.breakdown.selection for item in selected), Cost.parse(0))
+    footprint = _product_tree_working_memory_footprint(candidate.root, node_pricings)
+    return CostedProductTree(
+        candidate,
+        node_pricings,
+        selection_evidence,
+        ArithmeticStrategyCostBreakdown(
+            retrieval,
+            procedure_execution,
+            recognition,
+            local_selection + cost_model.selection_cost(selection_evidence),
+            cost_model.reorganization_cost(candidate.reorganization),
+            cost_model.working_memory_cost(footprint),
+        ),
+    )
+
+
+def _product_tree_nodes(
+    root: ProductEvaluationNode,
+    tree_path: tuple[int, ...] = (),
+) -> tuple[tuple[tuple[int, ...], ProductMultiplicationNode], ...]:
+    if isinstance(root, ProductFactorLeaf):
+        return ()
+    if not isinstance(root, ProductMultiplicationNode):
+        raise TypeError("product tree contains an unsupported evaluation node")
+    return (
+        _product_tree_nodes(root.left, tree_path + (0,))
+        + _product_tree_nodes(root.right, tree_path + (1,))
+        + ((tree_path, root),)
+    )
+
+
+def _product_tree_working_memory_footprint(
+    root: ProductEvaluationNode,
+    node_pricings: tuple[ProductNodeProcedurePricing, ...],
+) -> WorkingMemoryFootprint:
+    procedure_footprints: dict[tuple[int, ...], WorkingMemoryFootprint] = {}
+    for item in node_pricings:
+        candidate = item.selected.candidate
+        if isinstance(candidate, MultiplicationProcedureCandidate):
+            procedure_footprints[item.tree_path] = _multiplication_working_memory_footprint(
+                candidate.procedure,
+            )
+        else:
+            procedure_footprints[item.tree_path] = _procedure_working_memory_footprint(
+                candidate.witness,
+            )
+
+    tree_nodes = _product_tree_nodes(root)
+    tree_intermediates = max(0, len(tree_nodes) - 1)
+    procedure_intermediates = sum(
+        footprint.distinct_intermediate_count for footprint in procedure_footprints.values()
+    )
+
+    def peak(
+        node: ProductEvaluationNode,
+        tree_path: tuple[int, ...],
+        already_live: int,
+    ) -> int:
+        if isinstance(node, ProductFactorLeaf):
+            return 0
+        left_is_intermediate = int(isinstance(node.left, ProductMultiplicationNode))
+        right_is_intermediate = int(isinstance(node.right, ProductMultiplicationNode))
+        left_peak = peak(node.left, tree_path + (0,), already_live)
+        right_peak = peak(
+            node.right, tree_path + (1,), already_live + left_is_intermediate,
+        )
+        own_peak = (
+            already_live
+            + left_is_intermediate
+            + right_is_intermediate
+            + procedure_footprints[tree_path].peak_live_intermediate_count
+        )
+        return max(left_peak, right_peak, own_peak)
+
+    return WorkingMemoryFootprint(
+        tree_intermediates + procedure_intermediates,
+        peak(root, (), 0),
     )
 
 
