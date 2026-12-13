@@ -409,6 +409,41 @@ class CostedProductNodeProcedure:
 
 
 @dataclass(frozen=True, slots=True)
+class ProductNodeProcedureRefusal:
+    """One exact product-tree node for which no binary route was generated."""
+
+    product_strategy_id: str
+    tree_path: tuple[int, ...]
+    node: ProductMultiplicationNode
+    candidate_generation: tuple[MultiplicationGenerationResult, ArithmeticStrategyGeneration]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.product_strategy_id, str) or not self.product_strategy_id.strip():
+            raise ValueError("product-node refusal requires a product strategy identity")
+        if not isinstance(self.tree_path, tuple) or any(
+            type(index) is not int or index not in (0, 1) for index in self.tree_path
+        ):
+            raise ValueError("product-node refusal path must contain only binary child indices")
+        if not isinstance(self.node, ProductMultiplicationNode):
+            raise TypeError("product-node refusal requires the exact multiplication node")
+        if not isinstance(self.candidate_generation, tuple) or len(self.candidate_generation) != 2:
+            raise TypeError("product-node refusal requires both procedure-generation results")
+        multiplication_generation, declarative_generation = self.candidate_generation
+        if not isinstance(
+            multiplication_generation,
+            (MultiplicationGenerationComplete, MultiplicationGenerationTruncated),
+        ):
+            raise TypeError("product-node refusal contains invalid multiplication generation evidence")
+        if not isinstance(
+            declarative_generation,
+            (ArithmeticStrategyGenerationComplete, ArithmeticStrategyGenerationTruncated),
+        ):
+            raise TypeError("product-node refusal contains invalid declarative generation evidence")
+        if multiplication_generation.candidates or declarative_generation.candidates:
+            raise ValueError("product-node refusal requires both procedure families to have no candidates")
+
+
+@dataclass(frozen=True, slots=True)
 class ProductNodeProcedurePricing:
     """All local procedure alternatives for one tree node, including generation status."""
 

@@ -376,16 +376,25 @@ checked against the procedure it accompanies. Repeated addition is bounded by
 its repetition count, and candidate exhaustion is returned as a typed
 incomplete result.
 
-The first source-identified product-tree algebra adds an expression-order
-left-fold candidate and bounded one-pair regroupings over original factors.
-Each leaf retains a source-path identity; each multiplication node derives
-its exact left operand, right operand, result, and covered factor identities.
-The generator probes source pairs in lexicographic index order, under explicit
-pair-probe, candidate, and factor-count limits. It does not enumerate
-arbitrary factor permutations or all binary-tree shapes. Generation
-completeness and truncation remain explicit. Terminal pricing of every
-internal product-tree node from its actual intermediate operands is the next
-integration slice.
+The source-identified product-tree generator provides an expression-order
+left fold and bounded one-pair regroupings over original factors, preserving
+source-path identities and exact intermediate operands/results. Its search is
+bounded by pair, candidate, factor-count, and total node-pricing limits; it
+does not enumerate arbitrary factor permutations or all binary-tree shapes.
+
+Terminal evaluation flattens only an associative `Product` spine with at least
+three non-negative source factors. Each generated product tree becomes a
+terminal alternative. Every internal node independently generates and prices
+its exact binary multiplication procedures at the node's actual child values.
+Node-level selection evidence retains the tree identity, binary tree path,
+candidate count, selected method, and generation completeness. The whole tree
+retains a separate selection event and is priced from node-local retrieval,
+execution, recognition, and selection, plus one tree-level selection,
+reorganization, and an evaluation-order-aware working-memory footprint.
+The product-tree and per-node procedure budgets participate in model identity;
+truncation and nodes with no viable method remain explicit in terminal evidence.
+Binary Product expressions and negative-factor products retain their prior
+pricing path.
 
 An n-term sum retains one stable identity per original addend. Evaluation trees
 retain those identities at their leaves, and the regrouping witness carries the

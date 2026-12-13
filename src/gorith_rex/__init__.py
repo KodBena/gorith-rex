@@ -163,6 +163,7 @@ from .strategy_costs import (
     CostedProductTree,
     ProductNodeProcedureCostBreakdown,
     ProductNodeProcedurePricing,
+    ProductNodeProcedureRefusal,
     ProductNodeProcedureSelectionEvidence,
     ProductTreeSelectionEvidence,
     CostedSumStrategy,

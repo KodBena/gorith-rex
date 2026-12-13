@@ -47,6 +47,18 @@ from .fluency import (
     ArithmeticFluencyProfileVersion,
     ArithmeticPersonId,
 )
+from .product_strategies import (
+    ProductEvaluationNode,
+    ProductFactor,
+    ProductFactorIdentity,
+    ProductFactorLeaf,
+    ProductMultiplicationNode,
+    ProductTreeCandidate,
+    ProductTreeGenerationComplete,
+    ProductTreeGenerationTruncated,
+    ProductTreeLimits,
+    generate_product_trees,
+)
 from .multiplication_procedures import (
     MultiplicationGenerationComplete,
     MultiplicationGenerationTruncated,
@@ -69,12 +81,19 @@ from .strategy_costs import (
     ArithmeticStrategyCostModel,
     CostedDeclarativeArithmeticStrategy,
     CostedMultiplicationProcedure,
+    CostedProductTree,
+    ProductNodeProcedurePricing,
+    ProductNodeProcedureRefusal,
+    ProductNodeProcedureSelectionEvidence,
+    ProductTreeSelectionEvidence,
     CostedSumStrategy,
     MultiplicationChoiceSelectionEvidence,
     TerminalStrategyChoiceEvidence,
     WorkingMemoryFootprint,
     price_declarative_arithmetic_strategy,
     price_multiplication_procedure_candidate,
+    price_product_node_procedure_candidate,
+    price_product_tree_candidate,
     price_sum_strategy_candidate,
 )
 from .sum_strategies import (
@@ -93,11 +112,17 @@ TerminalCandidateGeneration: TypeAlias = (
     | SumStrategyGenerationTruncated
     | MultiplicationGenerationComplete
     | MultiplicationGenerationTruncated
+    | ProductTreeGenerationComplete
+    | ProductTreeGenerationTruncated
     | ArithmeticStrategyGenerationComplete
     | ArithmeticStrategyGenerationTruncated
+    | ProductNodeProcedureRefusal
 )
 TerminalProcedureAlternative: TypeAlias = (
-    CostedSumStrategy | CostedMultiplicationProcedure | CostedDeclarativeArithmeticStrategy
+    CostedSumStrategy
+    | CostedMultiplicationProcedure
+    | CostedDeclarativeArithmeticStrategy
+    | CostedProductTree
 )
 
 
@@ -140,6 +165,7 @@ class TerminalOperationPricing:
             CostedSumStrategy,
             CostedMultiplicationProcedure,
             CostedDeclarativeArithmeticStrategy,
+            CostedProductTree,
         )) for item in self.alternatives):
             raise TypeError("terminal operation alternatives contain an unsupported procedure")
         if self.selected != self.alternatives[0]:
@@ -157,8 +183,11 @@ class TerminalOperationPricing:
             SumStrategyGenerationTruncated,
             MultiplicationGenerationComplete,
             MultiplicationGenerationTruncated,
+            ProductTreeGenerationComplete,
+            ProductTreeGenerationTruncated,
             ArithmeticStrategyGenerationComplete,
             ArithmeticStrategyGenerationTruncated,
+            ProductNodeProcedureRefusal,
         )) for item in self.candidate_generation):
             raise TypeError("terminal candidate-generation evidence contains an unknown result")
 
@@ -209,8 +238,11 @@ class TerminalPrimitiveFallback:
             SumStrategyGenerationTruncated,
             MultiplicationGenerationComplete,
             MultiplicationGenerationTruncated,
+            ProductTreeGenerationComplete,
+            ProductTreeGenerationTruncated,
             ArithmeticStrategyGenerationComplete,
             ArithmeticStrategyGenerationTruncated,
+            ProductNodeProcedureRefusal,
         )) for item in self.candidate_generation):
             raise TypeError("fallback candidate-generation evidence contains an unknown result")
 
@@ -376,6 +408,7 @@ class ProcedureAwareCostModel:
     strategy_limits: ArithmeticStrategyLimits = ArithmeticStrategyLimits()
     sum_limits: SumStrategyLimits = SumStrategyLimits()
     multiplication_limits: MultiplicationStrategyLimits = MultiplicationStrategyLimits()
+    product_tree_limits: ProductTreeLimits = ProductTreeLimits()
 
     def __post_init__(self) -> None:
         if not isinstance(self.profile, ArithmeticFluencyProfile):
@@ -390,6 +423,8 @@ class ProcedureAwareCostModel:
             raise TypeError("procedure-aware costing requires SumStrategyLimits")
         if not isinstance(self.multiplication_limits, MultiplicationStrategyLimits):
             raise TypeError("procedure-aware costing requires MultiplicationStrategyLimits")
+        if not isinstance(self.product_tree_limits, ProductTreeLimits):
+            raise TypeError("procedure-aware costing requires ProductTreeLimits")
         base_identity = self.base_cost_model.identity
         if not isinstance(base_identity, str) or not base_identity.strip():
             raise ValueError("base CostModel identity must not be empty")
@@ -413,7 +448,7 @@ class ProcedureAwareCostModel:
             for reference in self.repertoire.available_rules
         )
         return "|".join((
-            "procedure-aware-terminal-v2",
+            "procedure-aware-terminal-v3",
             self.base_cost_model.identity,
             self.profile.person_id.value,
             self.profile.profile_id.value,
@@ -424,6 +459,7 @@ class ProcedureAwareCostModel:
             repr(self.strategy_limits),
             repr(self.sum_limits),
             repr(self.multiplication_limits),
+            repr(self.product_tree_limits),
         ))
 
     def rewrite_cost(self, application: RewriteApplication) -> Cost:
@@ -526,6 +562,21 @@ def _price_expression(
         _price_sum_operation(path, operands, model, total)
         return
     if isinstance(expression, Product):
+        factors = _flatten_product_expression(expression, path)
+        factor_values = tuple(expression_value(factor) for _, factor in factors)
+        if (
+            3 <= len(factors) <= model.product_tree_limits.max_factors
+            and all(value >= 0 for value in factor_values)
+        ):
+            for factor_path, factor_expression in factors:
+                _price_expression(factor_expression, factor_path, model, total)
+            product_factors = tuple(
+                ProductFactor(ProductFactorIdentity(factor_path), value)
+                for (factor_path, _), value in zip(factors, factor_values, strict=True)
+            )
+            _price_product_tree_operation(expression, path, product_factors, model, total)
+            return
+
         _price_expression(expression.left, path + (0,), model, total)
         _price_expression(expression.right, path + (1,), model, total)
         left = expression_value(expression.left)
@@ -764,6 +815,175 @@ def _price_product_operation(
     ))
 
 
+def _flatten_product_expression(
+    expression: Expression,
+    path: tuple[int, ...],
+) -> tuple[tuple[tuple[int, ...], Expression], ...]:
+    """Flatten only associative Product nodes, retaining each original leaf path."""
+    factors: list[tuple[tuple[int, ...], Expression]] = []
+
+    def visit(node: Expression, node_path: tuple[int, ...]) -> None:
+        if isinstance(node, Product):
+            visit(node.left, node_path + (0,))
+            visit(node.right, node_path + (1,))
+        else:
+            factors.append((node_path, node))
+
+    visit(expression, path)
+    return tuple(factors)
+
+
+def _walk_product_nodes(
+    root: ProductEvaluationNode,
+    tree_path: tuple[int, ...] = (),
+) -> tuple[tuple[tuple[int, ...], ProductMultiplicationNode], ...]:
+    if isinstance(root, ProductFactorLeaf):
+        return ()
+    if not isinstance(root, ProductMultiplicationNode):
+        raise TypeError("product tree contains an unsupported evaluation node")
+    return (
+        _walk_product_nodes(root.left, tree_path + (0,))
+        + _walk_product_nodes(root.right, tree_path + (1,))
+        + ((tree_path, root),)
+    )
+
+
+def _price_product_tree_operation(
+    expression: Product,
+    path: tuple[int, ...],
+    factors: tuple[ProductFactor, ...],
+    model: ProcedureAwareCostModel,
+    total: _PricingAccumulator,
+) -> None:
+    generation = generate_product_trees(factors, model.product_tree_limits)
+    candidate_generation: list[TerminalCandidateGeneration] = [generation]
+    priced_candidates: list[
+        tuple[ProductTreeCandidate, tuple[ProductNodeProcedurePricing, ...]]
+    ] = []
+
+    for product_candidate in generation.candidates:
+        node_pricings: list[ProductNodeProcedurePricing] = []
+        tree_is_priceable = True
+        for tree_path, node in _walk_product_nodes(product_candidate.root):
+            left, right = node.left_operand, node.right_operand
+            multiplication_generation = generate_multiplication_procedures(
+                ArithmeticFactKey.of(ArithmeticFactKind.MULTIPLICATION, left, right),
+                model.profile,
+                model.multiplication_limits,
+            )
+            declarative_generation = generate_arithmetic_strategy_candidates(
+                model.strategy_catalogue,
+                model.repertoire,
+                ArithmeticOperationKind.MULTIPLICATION,
+                left,
+                right,
+                model.strategy_limits,
+            )
+            node_generations = (multiplication_generation, declarative_generation)
+            candidate_generation.extend(node_generations)
+            candidate_count = (
+                len(multiplication_generation.candidates)
+                + len(declarative_generation.candidates)
+            )
+            if candidate_count == 0:
+                candidate_generation.append(ProductNodeProcedureRefusal(
+                    product_candidate.strategy_id,
+                    tree_path,
+                    node,
+                    node_generations,
+                ))
+                tree_is_priceable = False
+                break
+
+            node_complete = (
+                isinstance(multiplication_generation, MultiplicationGenerationComplete)
+                and isinstance(declarative_generation, ArithmeticStrategyGenerationComplete)
+            )
+            alternatives = []
+            for procedure_candidate in multiplication_generation.candidates:
+                evidence = ProductNodeProcedureSelectionEvidence(
+                    product_candidate.strategy_id,
+                    tree_path,
+                    candidate_count,
+                    procedure_candidate.strategy_id,
+                    node_complete,
+                )
+                alternatives.append(price_product_node_procedure_candidate(
+                    procedure_candidate, model.strategy_cost_model, evidence,
+                ))
+            for declarative_candidate in declarative_generation.candidates:
+                evidence = ProductNodeProcedureSelectionEvidence(
+                    product_candidate.strategy_id,
+                    tree_path,
+                    candidate_count,
+                    declarative_candidate.strategy_id,
+                    node_complete,
+                )
+                alternatives.append(price_product_node_procedure_candidate(
+                    declarative_candidate, model.strategy_cost_model, evidence,
+                ))
+            node_pricings.append(ProductNodeProcedurePricing(
+                product_candidate.strategy_id,
+                tree_path,
+                node,
+                tuple(sorted(
+                    alternatives,
+                    key=lambda item: (item.breakdown.total.amount, item.strategy_id),
+                )),
+                node_generations,
+            ))
+
+        if tree_is_priceable:
+            priced_candidates.append((product_candidate, tuple(node_pricings)))
+
+    all_node_generation_complete = all(
+        _generation_is_complete(item) for item in candidate_generation[1:]
+    )
+    overall_complete = (
+        isinstance(generation, ProductTreeGenerationComplete)
+        and all_node_generation_complete
+    )
+    ranked_candidates: list[CostedProductTree] = []
+    for product_candidate, node_pricings in priced_candidates:
+        tree_evidence = ProductTreeSelectionEvidence(
+            len(priced_candidates),
+            product_candidate.strategy_id,
+            overall_complete,
+        )
+        ranked_candidates.append(price_product_tree_candidate(
+            product_candidate,
+            node_pricings,
+            model.strategy_cost_model,
+            tree_evidence,
+        ))
+
+    ranked = tuple(sorted(
+        ranked_candidates,
+        key=lambda item: (item.breakdown.total.amount, item.strategy_id),
+    ))
+    if not ranked:
+        _record_fallback(
+            path,
+            TerminalFallbackReason.CANDIDATE_GENERATION_EXHAUSTED,
+            expression_operations(expression, path),
+            tuple(candidate_generation),
+            model,
+            total,
+        )
+        return
+
+    total.add_strategy(ranked[0].breakdown)
+    total.decisions.append(TerminalOperationPricing(
+        OperationSite(path),
+        PrimitiveKind.MULTIPLICATION,
+        tuple(factor.value for factor in factors),
+        _product(tuple(factor.value for factor in factors)),
+        ranked,
+        ranked[0],
+        tuple(candidate_generation),
+    ))
+
+
 def _price_dot_product(
     expression: DotProduct,
     path: tuple[int, ...],
@@ -877,6 +1097,8 @@ def _alternative_id(alternative: TerminalProcedureAlternative) -> str:
         return alternative.strategy.strategy_id
     if isinstance(alternative, CostedMultiplicationProcedure):
         return alternative.candidate.strategy_id
+    if isinstance(alternative, CostedProductTree):
+        return alternative.strategy_id
     return alternative.strategy_id
 
 
@@ -891,6 +1113,7 @@ def _generation_is_complete(generation: TerminalCandidateGeneration) -> bool:
     return isinstance(generation, (
         SumStrategyGenerationComplete,
         MultiplicationGenerationComplete,
+        ProductTreeGenerationComplete,
         ArithmeticStrategyGenerationComplete,
     ))
 

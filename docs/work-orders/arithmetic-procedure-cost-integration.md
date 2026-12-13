@@ -260,12 +260,22 @@ operand is exactly one nonzero digit at the same non-units place), and enumerate
 bounded combinations of disjoint recognized source pairs, with typed witnesses
 preserving every source identity and the actual evaluation order.
 
-The first source-identified product-tree algebra now provides an expression-
-order left fold and bounded single-pair regroupings over original factors.
-Factor leaves retain source paths, internal multiplication nodes retain exact
-intermediate operands/results, and generation exposes its deterministic pair-
-probe count and truncation reason. Terminal integration to price each internal
-node from its actual intermediate operands remains outstanding. The additional `max_multi_pair_probes` limit
+The source-identified product-tree generator now has an explicit total
+node-pricing budget in addition to pair, candidate, and factor-count limits.
+Terminal evaluation flattens only associative Product spines of at least three
+non-negative factors; it prices each generated tree at every internal node
+using the existing binary multiplication and declarative strategy generators.
+Node-local procedure choices and whole-tree choice are separate typed
+selection events. The tree-level breakdown aggregates node retrieval,
+execution, recognition, and local selection; it adds one tree selection,
+one reorganization charge, and a working-memory footprint that includes both
+retained tree intermediates and each selected node procedure's own
+intermediates. The exact source leaf paths and every internal node's operands
+are retained. If both procedure generators refuse a node, a typed
+ProductNodeProcedureRefusal retains its tree identity, node path, operands, and
+generation results; that tree is not selected. Product-tree and node-pricing
+truncation and refusal evidence are preserved in terminal evaluation and
+model identity. The additional `max_multi_pair_probes` limit
 is explicit in `SumStrategyLimits` and terminal model identity; generation
 reports the probe count and a dedicated truncation reason. This explores
 combinations of recognized pairs, not arbitrary source-term permutations.

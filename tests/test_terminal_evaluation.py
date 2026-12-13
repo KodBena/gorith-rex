@@ -25,6 +25,7 @@ from gorith_rex import (
     CostedDeclarativeArithmeticStrategy,
     CostedMultiplicationProcedure,
     CostedProductTree,
+    ProductNodeProcedureRefusal,
     CostedSumStrategy,
     ArithmeticStrategyCostModel,
     ArithmeticStrategyLimits,
@@ -80,6 +81,7 @@ from gorith_rex import (
     TriangularFormulaExecution,
     ProcedureAwareTerminalEvaluation,
     TerminalOperationPricing,
+    TerminalPrimitiveFallback,
     TerminalStrategyChoiceEvidence,
     Vector,
     VectorComponent,
@@ -379,6 +381,124 @@ def test_7_times_8_compares_direct_and_derived_routes_without_inventing_retrieva
     )
     assert derived.candidate.procedure.result == 56
     assert procedural_terminal.value == 56
+
+
+def _walk_product_nodes(
+    root: ProductEvaluationNode,
+    tree_path: tuple[int, ...] = (),
+) -> Iterator[tuple[tuple[int, ...], ProductMultiplicationNode]]:
+    if isinstance(root, ProductFactorLeaf):
+        return
+    assert isinstance(root, ProductMultiplicationNode)
+    yield from _walk_product_nodes(root.left, tree_path + (0,))
+    yield from _walk_product_nodes(root.right, tree_path + (1,))
+    yield tree_path, root
+
+
+def test_terminal_product_trees_price_each_internal_node_at_its_actual_operands() -> None:
+    expression = Product(
+        Product(IntegerLiteral(2), IntegerLiteral(3)),
+        IntegerLiteral(4),
+    )
+    terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    operation = _only_operation(terminal, PrimitiveKind.MULTIPLICATION)
+    assert operation.operands == (2, 3, 4)
+    assert operation.result == terminal.value == 24
+    assert isinstance(operation.candidate_generation[0], ProductTreeGenerationComplete)
+    assert all(isinstance(item, CostedProductTree) for item in operation.alternatives)
+
+    original = next(
+        item for item in operation.alternatives
+        if isinstance(item, CostedProductTree)
+        and isinstance(item.candidate.reorganization, ProductOriginalOrderEvaluation)
+    )
+    assert tuple(
+        (item.node.left_operand, item.node.right_operand, item.node.value)
+        for item in original.node_pricings
+    ) == ((2, 3, 6), (6, 4, 24))
+    assert tuple(item.node.source_factors for item in original.node_pricings) == (
+        (ProductFactorIdentity((0, 0)), ProductFactorIdentity((0, 1))),
+        (ProductFactorIdentity((0, 0)), ProductFactorIdentity((0, 1)), ProductFactorIdentity((1,))),
+    )
+    assert all(
+        alternative.operands == (node.node.left_operand, node.node.right_operand)
+        and alternative.result == node.node.value
+        for node in original.node_pricings
+        for alternative in node.alternatives
+    )
+
+    grouped = next(
+        item for item in operation.alternatives
+        if isinstance(item, CostedProductTree)
+        and isinstance(item.candidate.reorganization, ProductPairRegroupingWitness)
+        and item.candidate.reorganization.selected_pair == (
+            ProductFactorIdentity((0, 0)),
+            ProductFactorIdentity((1,)),
+        )
+    )
+    assert tuple(
+        (item.node.left_operand, item.node.right_operand, item.node.value)
+        for item in grouped.node_pricings
+    ) == ((2, 4, 8), (8, 3, 24))
+    assert grouped.breakdown.reorganization == Cost.parse(2)
+    assert grouped.breakdown.working_memory.amount > 0
+    assert grouped.breakdown.procedure_execution.amount > 0
+    assert terminal.breakdown.strategy_cost == sum(
+        (decision.selected.breakdown.total for decision in terminal.decisions
+         if isinstance(decision, TerminalOperationPricing)),
+        Cost.parse(0),
+    )
+
+
+def test_product_tree_node_refusal_preserves_generation_evidence_and_falls_back() -> None:
+    expression = Product(
+        Product(IntegerLiteral(100), IntegerLiteral(100)),
+        IntegerLiteral(2),
+    )
+    terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    fallbacks = tuple(
+        decision for decision in terminal.decisions
+        if isinstance(decision, TerminalPrimitiveFallback)
+    )
+    assert len(fallbacks) == 1
+    refusal = next(
+        item for item in fallbacks[0].candidate_generation
+        if isinstance(item, ProductNodeProcedureRefusal)
+    )
+    assert refusal.node.left_operand == 100
+    assert refusal.node.right_operand == 100
+    assert refusal.tree_path == (0,)
+    assert refusal.candidate_generation[0].candidates == ()
+    assert refusal.candidate_generation[1].candidates == ()
+    assert len(fallbacks[0].operations) == 2
+    assert terminal.breakdown.legacy_primitive_operations.amount > 0
+
+
+def test_product_tree_generation_and_node_pricing_truncation_survive_terminal_evaluation() -> None:
+    expression = Product(
+        Product(IntegerLiteral(2), IntegerLiteral(3)),
+        IntegerLiteral(4),
+    )
+    terminal = _model(
+        _profile(procedural_only=True),
+        product_tree_limits=ProductTreeLimits(max_node_pricing_probes=4),
+    ).terminal_evaluation(expression, default_evaluation_planner(expression))
+    operation = _only_operation(terminal, PrimitiveKind.MULTIPLICATION)
+    assert isinstance(operation.candidate_generation[0], ProductTreeGenerationTruncated)
+    assert not operation.candidate_generation_complete
+    assert not terminal.candidate_generation_complete
+    assert len(operation.alternatives) == 2
+
+
+def test_product_tree_limits_are_part_of_procedure_aware_model_identity() -> None:
+    profile = _profile(procedural_only=True)
+    first = _model(profile)
+    second = _model(profile, product_tree_limits=ProductTreeLimits(max_pair_probes=1))
+    assert first.identity != second.identity
 
 
 def test_sum_6_5_4_prices_distinct_replayable_evaluation_trees() -> None:
