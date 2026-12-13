@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, TypeAlias
+from typing import Protocol, TypeAlias, get_args
 
 from .addition_procedures import (
     AdditionMethod, BasicAdditionMethod, ColumnAdditionExecution,
@@ -81,14 +81,7 @@ class TerminalStrategyChoiceEvidence:
             raise ValueError("terminal strategy choice requires a selected strategy identity")
         if type(self.candidate_generation_complete) is not bool:
             raise TypeError("terminal candidate completeness must be boolean")
-        if not isinstance(self.source_evidence, (
-            ExpressionOrderSelectionEvidence,
-            PairGroupingSelectionEvidence,
-            MultiPairGroupingSelectionEvidence,
-            MultiplicationChoiceSelectionEvidence,
-            TriangularPatternSelectionEvidence,
-            ArithmeticStrategyRuleRef,
-        )):
+        if not isinstance(self.source_evidence, get_args(StrategySelectionDetail)):
             raise TypeError("terminal strategy choice requires typed source selection evidence")
 
 

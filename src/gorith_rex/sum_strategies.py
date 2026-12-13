@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterator, TypeAlias
+from typing import Iterator, TypeAlias, get_args
 
 from .addition_procedures import (
     AdditionMethod, ColumnAdditionExecution, DirectAdditionRetrieval,
@@ -330,9 +330,7 @@ class SumStrategyPlan:
             raise ValueError("sum strategy source identities must be unique")
         if not isinstance(self.root, (SumAddendLeaf, SumAdditionNode)):
             raise TypeError("sum strategy root must be an evaluation node")
-        if not isinstance(
-            self.selection, (ExpressionOrderSelectionEvidence, PairGroupingSelectionEvidence),
-        ):
+        if not isinstance(self.selection, get_args(SumSelectionEvidence)):
             raise TypeError("sum strategy requires explicit selection evidence")
         if isinstance(self.reorganization, OriginalOrderEvaluation):
             if self.reorganization.source_order != original_ids:
