@@ -11,7 +11,7 @@ from enum import StrEnum
 from typing import TypeAlias, Union
 
 from .costs import PrimitiveOperation, expression_operations
-from .fluency import ColumnAdditionTrace
+from .fluency import ColumnAdditionTrace, ColumnSubtractionTrace
 from .domain import (
     Difference,
     ExactQuotient,
@@ -63,6 +63,7 @@ class ArithmeticStrategyRuleRef:
 
 class ArithmeticOperationKind(StrEnum):
     ADDITION = "addition"
+    SUBTRACTION = "subtraction"
     MULTIPLICATION = "multiplication"
 
 
@@ -218,6 +219,32 @@ class AdditionCarryCountGuard:
 
 
 @dataclass(frozen=True, slots=True)
+class SubtractionBorrowCountGuard:
+    """Match exact outgoing borrows in bounded natural-number subtraction."""
+
+    minuend_binding: ArithmeticBindingName
+    subtrahend_binding: ArithmeticBindingName
+    expected_borrows: int
+    max_operand_digits: ArithmeticDigitWidth
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.minuend_binding, ArithmeticBindingName) or not isinstance(
+            self.subtrahend_binding, ArithmeticBindingName,
+        ):
+            raise TypeError("subtraction borrow guard requires typed source bindings")
+        if self.minuend_binding == self.subtrahend_binding:
+            raise ValueError("subtraction borrow guard requires distinct source bindings")
+        if not isinstance(self.max_operand_digits, ArithmeticDigitWidth):
+            raise TypeError("subtraction borrow guard requires an ArithmeticDigitWidth")
+        if type(self.expected_borrows) is not int or not (
+            0 <= self.expected_borrows < self.max_operand_digits.value
+        ):
+            raise ValueError(
+                "expected borrow count must be less than the declared operand width"
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class AlwaysApplicable:
     """Total guard that accepts every input in the source pattern's domain."""
 
@@ -267,6 +294,7 @@ ArithmeticStrategyGuard: TypeAlias = Union[
     OperandDigitCountGuard,
     OperandDigitAtPositionGuard,
     AdditionCarryCountGuard,
+    SubtractionBorrowCountGuard,
     ExactDivisibilityGuard,
     "AllOfArithmeticGuards",
 ]
@@ -284,7 +312,8 @@ class AllOfArithmeticGuards:
         if any(not isinstance(guard, (
             AlwaysApplicable, OperandDomainGuard, OperandParityGuard,
             OperandDigitCountGuard, OperandDigitAtPositionGuard,
-            AdditionCarryCountGuard, ExactDivisibilityGuard, AllOfArithmeticGuards,
+            AdditionCarryCountGuard, SubtractionBorrowCountGuard,
+            ExactDivisibilityGuard, AllOfArithmeticGuards,
         )) for guard in self.guards):
             raise TypeError("guard conjunction contains an unsupported guard")
 
@@ -360,12 +389,15 @@ class ArithmeticProcedureTemplate:
             raise ValueError("procedure template exceeds the structural size/depth contract")
 
 
-def _guard_contains_addition_carries(guard: ArithmeticStrategyGuard) -> bool:
-    """Return whether a guard tree contains a decimal addition carry predicate."""
-    if isinstance(guard, AdditionCarryCountGuard):
+def _guard_contains_feature(
+    guard: ArithmeticStrategyGuard,
+    feature_type: type[AdditionCarryCountGuard] | type[SubtractionBorrowCountGuard],
+) -> bool:
+    """Return whether a guard tree contains one selected digit-state feature."""
+    if isinstance(guard, feature_type):
         return True
     if isinstance(guard, AllOfArithmeticGuards):
-        return any(_guard_contains_addition_carries(item) for item in guard.guards)
+        return any(_guard_contains_feature(item, feature_type) for item in guard.guards)
     return False
 
 
@@ -389,7 +421,8 @@ class ArithmeticStrategyRule:
         if not isinstance(self.guard, (
             AlwaysApplicable, OperandDomainGuard, OperandParityGuard,
             OperandDigitCountGuard, OperandDigitAtPositionGuard,
-            AdditionCarryCountGuard, ExactDivisibilityGuard, AllOfArithmeticGuards,
+            AdditionCarryCountGuard, SubtractionBorrowCountGuard,
+            ExactDivisibilityGuard, AllOfArithmeticGuards,
         )):
             raise TypeError("strategy rule requires a closed typed guard")
         if not isinstance(self.procedure, ArithmeticProcedureTemplate):
@@ -406,10 +439,15 @@ class ArithmeticStrategyRule:
                 name.value for name in unknown_template_bindings
             )}")
         if (
-            _guard_contains_addition_carries(self.guard)
+            _guard_contains_feature(self.guard, AdditionCarryCountGuard)
             and self.source_pattern.operation is not ArithmeticOperationKind.ADDITION
         ):
             raise ValueError("addition carry guards require an addition source pattern")
+        if (
+            _guard_contains_feature(self.guard, SubtractionBorrowCountGuard)
+            and self.source_pattern.operation is not ArithmeticOperationKind.SUBTRACTION
+        ):
+            raise ValueError("subtraction borrow guards require a subtraction source pattern")
 
     @property
     def reference(self) -> ArithmeticStrategyRuleRef:
@@ -531,7 +569,7 @@ class ArithmeticProcedureExecutionWitness:
         if self.expression != expected_expression:
             raise ValueError("procedure witness expression differs from its exact rule template")
         left, right = (binding.value for binding in self.bindings)
-        expected = left + right if self.operation is ArithmeticOperationKind.ADDITION else left * right
+        expected = _source_operation_result(self.operation, left, right)
         if self.result != expected or expression_value(self.expression) != expected:
             raise ValueError("procedure witness does not preserve its exact source operation")
         if self.operations != _expression_operation_trace(self.expression):
@@ -561,7 +599,7 @@ class ArithmeticProcedureExecutionWitness:
             raise ValueError("strategy procedure expression differs from the retained rule template")
         value = expression_value(self.expression)
         left, right = (binding.value for binding in self.bindings)
-        expected = left + right if self.operation is ArithmeticOperationKind.ADDITION else left * right
+        expected = _source_operation_result(self.operation, left, right)
         if value != expected or self.result != expected:
             raise ValueError("strategy procedure replay differs from the exact source result")
         if self.operations != _expression_operation_trace(self.expression):
@@ -702,11 +740,7 @@ def generate_arithmetic_strategy_candidates(
         try:
             expression = _materialize(rule.procedure.result, values)
             result = expression_value(expression)
-            expected = (
-                left_operand + right_operand
-                if operation is ArithmeticOperationKind.ADDITION
-                else left_operand * right_operand
-            )
+            expected = _source_operation_result(operation, left_operand, right_operand)
             if result != expected:
                 rejected.append(ArithmeticStrategyRuleRejection(
                     rule.reference, ArithmeticStrategyRejectionReason.RESULT_MISMATCH,
@@ -780,10 +814,36 @@ def _guard_holds(
         for column in trace.columns:
             carry_count += column.outgoing_carry
         return carry_count == guard.expected_carries
+    if isinstance(guard, SubtractionBorrowCountGuard):
+        minuend = values[guard.minuend_binding]
+        subtrahend = values[guard.subtrahend_binding]
+        if minuend < 0 or subtrahend < 0 or minuend < subtrahend:
+            return False
+        width_limit = 10 ** guard.max_operand_digits.value
+        if minuend >= width_limit or subtrahend >= width_limit:
+            return False
+        trace = ColumnSubtractionTrace.from_operands(minuend, subtrahend)
+        borrow_count: int = 0
+        for column in trace.columns:
+            borrow_count += column.outgoing_borrow
+        return borrow_count == guard.expected_borrows
     if isinstance(guard, ExactDivisibilityGuard):
         divisor = values[guard.divisor_binding]
         return divisor != 0 and values[guard.dividend_binding] % divisor == 0
     raise TypeError(f"unsupported arithmetic guard: {type(guard).__name__}")
+
+
+def _source_operation_result(
+    operation: ArithmeticOperationKind,
+    left: int,
+    right: int,
+) -> int:
+    """Interpret one closed binary source-operation identity exactly."""
+    if operation is ArithmeticOperationKind.ADDITION:
+        return left + right
+    if operation is ArithmeticOperationKind.SUBTRACTION:
+        return left - right
+    return left * right
 
 
 def _materialize(
@@ -844,6 +904,8 @@ def _guard_bindings(guard: ArithmeticStrategyGuard) -> set[ArithmeticBindingName
         return {guard.binding}
     if isinstance(guard, AdditionCarryCountGuard):
         return {guard.left_binding, guard.right_binding}
+    if isinstance(guard, SubtractionBorrowCountGuard):
+        return {guard.minuend_binding, guard.subtrahend_binding}
     if isinstance(guard, ExactDivisibilityGuard):
         return {guard.dividend_binding, guard.divisor_binding}
     raise TypeError(f"unsupported arithmetic guard: {type(guard).__name__}")

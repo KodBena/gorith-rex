@@ -16,6 +16,8 @@ from gorith_rex.fluency import (
     ArithmeticPersonId,
     ColumnAdditionColumn,
     ColumnAdditionTrace,
+    ColumnSubtractionColumn,
+    ColumnSubtractionTrace,
     EstimatedFactFallbackPolicy,
     EstimatedFallbackFact,
     FactFallbackReason,
@@ -237,3 +239,97 @@ def test_pattern_keys_and_profile_snapshots_reject_invalid_pattern_states() -> N
             (entry, entry),
             ProceduralOnlyPatternFallbackPolicy(PatternFallbackReason.NOT_MEASURED_IN_SNAPSHOT),
         )
+
+
+
+def _reference_column_subtraction(
+    minuend: int,
+    subtrahend: int,
+) -> tuple[int, int]:
+    """Independent decimal reference: result and number of outgoing borrows."""
+    remaining_minuend = minuend
+    remaining_subtrahend = subtrahend
+    borrow = 0
+    result = 0
+    place = 1
+    borrow_count = 0
+    first_column = True
+    while (
+        first_column or remaining_minuend or remaining_subtrahend or borrow
+    ):
+        first_column = False
+        difference = (
+            remaining_minuend % 10
+            - remaining_subtrahend % 10
+            - borrow
+        )
+        borrow = int(difference < 0)
+        borrow_count += borrow
+        result += (difference % 10) * place
+        remaining_minuend //= 10
+        remaining_subtrahend //= 10
+        place *= 10
+    return result, borrow_count
+
+
+def test_column_subtraction_trace_replays_a_multi_column_borrow_chain() -> None:
+    trace = ColumnSubtractionTrace.from_operands(1000, 1)
+    assert trace.result == 999
+    assert trace.replay() == 999
+    assert tuple(column.index for column in trace.columns) == (0, 1, 2, 3)
+    assert tuple(column.minuend_digit for column in trace.columns) == (0, 0, 0, 1)
+    assert tuple(column.subtrahend_digit for column in trace.columns) == (1, 0, 0, 0)
+    assert tuple(column.incoming_borrow for column in trace.columns) == (0, 1, 1, 1)
+    assert tuple(column.column_difference for column in trace.columns) == (-1, -1, -1, 0)
+    assert tuple(column.result_digit for column in trace.columns) == (9, 9, 9, 0)
+    assert tuple(column.outgoing_borrow for column in trace.columns) == (1, 1, 1, 0)
+
+
+def test_column_subtraction_trace_includes_one_column_for_zero_minus_zero() -> None:
+    trace = ColumnSubtractionTrace.from_operands(0, 0)
+    assert trace.result == 0
+    assert trace.columns == (ColumnSubtractionColumn(0, 0, 0, 0, 0, 0, 0),)
+
+
+def test_column_subtraction_trace_matches_exhaustive_two_digit_reference() -> None:
+    for minuend in range(100):
+        for subtrahend in range(minuend + 1):
+            trace = ColumnSubtractionTrace.from_operands(minuend, subtrahend)
+            expected_result, expected_borrows = _reference_column_subtraction(
+                minuend, subtrahend,
+            )
+            assert trace.result == expected_result
+            assert trace.replay() == expected_result
+            assert sum(column.outgoing_borrow for column in trace.columns) == expected_borrows
+            assert trace.columns[-1].outgoing_borrow == 0
+
+
+def test_column_subtraction_transition_rejects_invalid_or_tampered_state() -> None:
+    with pytest.raises(ValueError, match="incoming borrow"):
+        ColumnSubtractionColumn(0, 0, 0, 2, -2, 8, 1)
+    with pytest.raises(ValueError, match="column difference"):
+        ColumnSubtractionColumn(0, 0, 1, 0, 0, 9, 1)
+    with pytest.raises(ValueError, match="outgoing borrow"):
+        ColumnSubtractionColumn(0, 0, 1, 0, -1, 9, 0)
+
+    trace = ColumnSubtractionTrace.from_operands(89, 11)
+    inconsistent_first = ColumnSubtractionColumn(0, 9, 1, 0, 8, 8, 0)
+    with pytest.raises(ValueError, match="exact operands"):
+        ColumnSubtractionTrace(89, 11, (inconsistent_first, *trace.columns[1:]))
+    with pytest.raises(ValueError, match="exact operands"):
+        ColumnSubtractionTrace(89, 11, trace.columns[:-1])
+
+
+def test_column_subtraction_trace_rejects_unsupported_domains_and_widths() -> None:
+    with pytest.raises(ValueError, match="non-negative"):
+        ColumnSubtractionTrace.from_operands(-1, 0)
+    with pytest.raises(ValueError, match="minuend >= subtrahend"):
+        ColumnSubtractionTrace.from_operands(3, 4)
+    with pytest.raises(TypeError, match="exact integers"):
+        ColumnSubtractionTrace.from_operands(True, 0)
+    with pytest.raises(ValueError, match="within 64 digits"):
+        ColumnSubtractionTrace.from_operands(10 ** 64, 0)
+
+    maximum = ColumnSubtractionTrace.from_operands(10 ** 64 - 1, 1)
+    assert len(maximum.columns) == 64
+    assert maximum.replay() == 10 ** 64 - 2

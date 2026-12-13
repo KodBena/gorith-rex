@@ -568,3 +568,154 @@ def _column_addition_columns(
         incoming_carry = outgoing_carry
         index += 1
     return tuple(columns)
+
+
+
+MAX_COLUMN_SUBTRACTION_DIGITS = 64
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnSubtractionColumn:
+    """One exact units-first decimal subtraction transition."""
+
+    index: int
+    minuend_digit: int
+    subtrahend_digit: int
+    incoming_borrow: int
+    column_difference: int
+    result_digit: int
+    outgoing_borrow: int
+
+    def __post_init__(self) -> None:
+        values = (
+            self.index,
+            self.minuend_digit,
+            self.subtrahend_digit,
+            self.incoming_borrow,
+            self.column_difference,
+            self.result_digit,
+            self.outgoing_borrow,
+        )
+        if any(type(value) is not int for value in values):
+            raise TypeError("column-subtraction evidence fields must be integers")
+        if self.index < 0:
+            raise ValueError("column index must be non-negative")
+        if not (0 <= self.minuend_digit <= 9 and 0 <= self.subtrahend_digit <= 9):
+            raise ValueError("column input digits must be between zero and nine")
+        if self.incoming_borrow not in (0, 1):
+            raise ValueError("decimal subtraction incoming borrow must be zero or one")
+        expected_difference = (
+            self.minuend_digit - self.subtrahend_digit - self.incoming_borrow
+        )
+        if self.column_difference != expected_difference:
+            raise ValueError("column difference does not match its digits and incoming borrow")
+        if self.result_digit != expected_difference % 10:
+            raise ValueError("column result digit does not match the column difference")
+        if self.outgoing_borrow != int(expected_difference < 0):
+            raise ValueError("column outgoing borrow does not match the column difference")
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnSubtractionTrace:
+    """Replayable bounded decimal subtraction for minuend >= subtrahend >= 0.
+
+    The trace is least-significant-column first. Its hard 64-digit ceiling is
+    independent of any narrower strategy guard that consumes this evidence.
+    """
+
+    minuend: int
+    subtrahend: int
+    columns: tuple[ColumnSubtractionColumn, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.minuend) is not int or type(self.subtrahend) is not int:
+            raise TypeError("column-subtraction operands must be exact integers")
+        if self.minuend < 0 or self.subtrahend < 0:
+            raise ValueError("column subtraction is defined here for non-negative operands")
+        if self.minuend < self.subtrahend:
+            raise ValueError("column subtraction requires minuend >= subtrahend")
+        width_limit = 10 ** MAX_COLUMN_SUBTRACTION_DIGITS
+        if self.minuend >= width_limit or self.subtrahend >= width_limit:
+            raise ValueError(
+                f"column subtraction operands must fit within {MAX_COLUMN_SUBTRACTION_DIGITS} digits"
+            )
+        if not isinstance(self.columns, tuple) or not self.columns or any(
+            not isinstance(column, ColumnSubtractionColumn) for column in self.columns
+        ):
+            raise TypeError(
+                "column-subtraction trace requires a non-empty immutable column tuple"
+            )
+        expected = _column_subtraction_columns(self.minuend, self.subtrahend)
+        if self.columns != expected:
+            raise ValueError("column-subtraction trace does not match the exact operands")
+        if self.replay() != self.result:
+            raise ValueError("column-subtraction trace does not reproduce the exact difference")
+
+    @classmethod
+    def from_operands(
+        cls,
+        minuend: int,
+        subtrahend: int,
+    ) -> ColumnSubtractionTrace:
+        """Generate the complete least-significant-column-first borrow trace."""
+        return cls(
+            minuend,
+            subtrahend,
+            _column_subtraction_columns(minuend, subtrahend),
+        )
+
+    @property
+    def result(self) -> int:
+        """The exact non-negative difference derived from the source operands."""
+        return self.minuend - self.subtrahend
+
+    def replay(self) -> int:
+        """Reconstruct the exact difference from the witnessed output digits."""
+        result = 0
+        for column in self.columns:
+            result += column.result_digit * (10 ** column.index)
+        return result
+
+
+def _column_subtraction_columns(
+    minuend: int,
+    subtrahend: int,
+) -> tuple[ColumnSubtractionColumn, ...]:
+    """Build the unique conventional decimal trace for bounded validated operands."""
+    if type(minuend) is not int or type(subtrahend) is not int:
+        raise TypeError("column-subtraction operands must be exact integers")
+    if minuend < 0 or subtrahend < 0:
+        raise ValueError("column subtraction is defined here for non-negative operands")
+    if minuend < subtrahend:
+        raise ValueError("column subtraction requires minuend >= subtrahend")
+    width_limit = 10 ** MAX_COLUMN_SUBTRACTION_DIGITS
+    if minuend >= width_limit or subtrahend >= width_limit:
+        raise ValueError(
+            f"column subtraction operands must fit within {MAX_COLUMN_SUBTRACTION_DIGITS} digits"
+        )
+
+    minuend_remaining = minuend
+    subtrahend_remaining = subtrahend
+    incoming_borrow = 0
+    index = 0
+    columns: list[ColumnSubtractionColumn] = []
+    while index == 0 or minuend_remaining or subtrahend_remaining or incoming_borrow:
+        minuend_digit = minuend_remaining % 10
+        subtrahend_digit = subtrahend_remaining % 10
+        column_difference = minuend_digit - subtrahend_digit - incoming_borrow
+        result_digit = column_difference % 10
+        outgoing_borrow = int(column_difference < 0)
+        columns.append(ColumnSubtractionColumn(
+            index,
+            minuend_digit,
+            subtrahend_digit,
+            incoming_borrow,
+            column_difference,
+            result_digit,
+            outgoing_borrow,
+        ))
+        minuend_remaining //= 10
+        subtrahend_remaining //= 10
+        incoming_borrow = outgoing_borrow
+        index += 1
+    return tuple(columns)

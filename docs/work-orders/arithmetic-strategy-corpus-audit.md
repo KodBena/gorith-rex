@@ -30,7 +30,7 @@ semantic or cognitive distinction remains unspecified.
 | Decimal digit count | One integer | Absolute-value decimal digits; zero has one digit; declared width 1–64 | OperandDigitCountGuard and ArithmeticDigitWidth | No cost; admission only | 64 digits maximum | Supported on this branch |
 | Decimal digit position / final digit | One integer and units-first position | Typed ArithmeticDigitPosition in 0–63 and less than declared width; digit 0–9; absolute value within width; absent places zero-padded | OperandDigitAtPositionGuard | No cost; admission only | Width 64 maximum | Supported on this branch |
 | Outgoing carry count | Two ordered operands of addition | Non-negative, each within declared 1–64 digit width; Addition source pattern only | AdditionCarryCountGuard computed by exact ColumnAdditionTrace replay; one count per outgoing column carry | No procedure cost; cannot infer carry fluency | At most 64 source columns plus final carry-output column | Supported on this branch |
-| Outgoing borrow count | Ordered subtraction operands / multi-column subtraction | A sign convention is required; a simple non-negative form would require minuend >= subtrahend and both operands within a declared width | No ColumnSubtractionTrace, typed borrow state, or replayable borrow-transition witness | No borrow-specific measurement or cost evidence | No typed subtraction digit-width / transition bound | Unsupported |
+| Outgoing borrow count | Ordered subtraction operands / multi-column subtraction | Natural-number operands; minuend >= subtrahend; each fits the declared 1–64 digit width | SubtractionBorrowCountGuard uses immutable ColumnSubtractionTrace with units-first incoming/outgoing borrow state and exact difference replay | No borrow-specific measurement or cost evidence; the guard adds no procedure cost | At most 64 columns; expected borrow count is bounded by width minus one | Supported on this branch as an exact feature/trace, not a calibrated cognitive procedure |
 | Working-memory occupancy | A complete candidate strategy tree or procedure tree, not a single operand | Intermediate counts must be non-negative and peak liveness cannot exceed distinct intermediates | Existing WorkingMemoryFootprint and exact tree traversals count distinct intermediates and peak live values for bounded candidate trees; there is no DSL source guard or plan-wide EvaluationPlan liveness witness | Existing working_memory_cost contract; no new empirically calibrated occupancy coefficient | Traversal is bounded by the generated strategy tree; plan-wide liveness remains outside this type | Ambiguous |
 | Nonzero digit count | One integer | Sign and zero conventions need definition | No typed feature | No cost evidence | No bound | Unsupported |
 | Trailing-zero count | One integer | Zero needs an explicit convention | No typed feature | No cost evidence | No bound | Ambiguous |
@@ -51,8 +51,11 @@ The new digit predicates are candidate-admission guards, not digit-arithmetic
 procedures. Digit count and digit position cover the corresponding bounded
 length/final-digit features. Carry count uses the existing exact
 column-addition trace as verifiable feature evidence. It does not assert that a
-person uses column addition or price carry handling separately. It says nothing
-about subtraction borrows; that needs a distinct typed subtraction trace.
+person uses column addition or price carry handling separately. Subtraction
+borrow features now have a separate bounded `ColumnSubtractionTrace` with
+typed incoming/outgoing borrow state and exact replay. The corresponding guard
+is candidate-admission evidence only; it does not provide a measured borrow
+cost or imply that arbitrary subtraction rules use column subtraction.
 
 The existing WorkingMemoryFootprint is a tree-local metric: it is derived from
 a bounded candidate's exact procedure/evaluation tree and records distinct
@@ -63,9 +66,10 @@ a cache hit: sparse-cache reuse needs explicit cache state and hit/miss evidence
 
 Before adding a strategy family, define its typed source pattern, total guard,
 operation/state algebra, replay witness, cost ownership, and generation bound.
-Next, add typed digit-step/transducer state for borrow execution and any
-carry/borrow strategy that changes intermediate digit state, then positional
-shift and width-safe concatenation primitives. Add explicit cache state before
+Next, generalize beyond this bounded natural-number subtraction trace where
+signed subtraction or explicit borrow-mutating techniques require different
+domains and transitions; then add positional shift and width-safe concatenation
+primitives. Add explicit cache state before
 admitting sparse-cache reuse. A working-memory DSL feature should be defined
 against source-identified evaluation trees, without conflating the existing
 candidate-local WorkingMemoryFootprint with plan-wide liveness. Add a bounded

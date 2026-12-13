@@ -267,7 +267,7 @@ A rule declaration contains:
   bindings;
 - a total, typed guard expression over those bindings (integer-domain,
   parity, exact-divisibility, bounded decimal digit-count / digit-position,
-  addition carry-count, and conjunction forms);
+  addition carry-count, subtraction borrow-count, and conjunction forms);
 - a closed `ArithmeticProcedureTemplate` whose leaves are bound operands or
   exact integer constants and whose internal nodes are exact arithmetic
   operations; and
@@ -317,8 +317,13 @@ families require separately verified typed extensions.
 The Stage 2 feature-guard extension adds the immutable
 ArithmeticDigitWidth bound (1–64 decimal digits) and the immutable
 ArithmeticDigitPosition index (units-at-zero, 0–63), plus operand digit-count
-and digit-at-position predicates and an addition-only outgoing-carry-count
-predicate. The position index must also be less than the guard's declared
+and digit-at-position predicates, an addition-only outgoing-carry-count
+predicate, and a subtraction-only outgoing-borrow-count predicate. The latter
+uses the immutable ColumnSubtractionTrace: natural-number operands with
+minuend >= subtrahend, at most 64 digits, and exact per-column incoming and
+outgoing borrow state. Its replay reconstructs the exact difference. The
+strategy guard does not assign a borrow-specific cost or claim that all
+subtraction strategies use this procedure. The position index must also be less than the guard's declared
 width. Digit positions are units-first and zero-padded; digit features operate
 on the absolute value (the sign is not a decimal digit). Values outside the
 declared width do not match. Carry count is derived from the exact

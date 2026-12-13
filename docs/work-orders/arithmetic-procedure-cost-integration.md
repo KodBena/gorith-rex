@@ -226,14 +226,19 @@ Acceptance criteria:
 
 **Current progress on feat/22-broaden-arithmetic-strategies-and-reduction-trees:** the initial corpus-to-semantics audit is recorded in
 [`docs/work-orders/arithmetic-strategy-corpus-audit.md`](arithmetic-strategy-corpus-audit.md).
-The first typed semantic slice adds bounded digit-count and digit-position
-guards (using ArithmeticDigitPosition), and an addition outgoing-carry-count
-guard to the closed declarative guard algebra.
-These are width-checked candidate-admission predicates; the carry guard reuses
-`ColumnAdditionTrace` and is valid only for addition source patterns. They do
-not add a carry-execution procedure, parser, new cost coefficient, or
-reduction-tree family. Exhaustive small-domain tests cover the feature
-semantics. The parser and sum/product/dot expansion remain outstanding.
+The first typed semantic slices add bounded digit-count and digit-position
+guards (using `ArithmeticDigitPosition`), an addition outgoing-carry-count
+guard, and a subtraction outgoing-borrow-count guard to the closed declarative
+algebra. Subtraction is now a source operation in the strategy catalogue.
+The immutable `ColumnSubtractionTrace` records exact units-first incoming and
+outgoing borrow transitions for natural-number subtraction with minuend at
+least the subtrahend, bounded to 64 digits; replay reconstructs the exact
+difference. The borrow guard is valid only for subtraction source patterns.
+These are exact feature predicates and replayable primitive semantics, not
+calibrated cost events or a claim that every subtraction strategy uses column
+subtraction. Exhaustive two-digit reference tests and boundary tests cover the
+new subtraction semantics. The parser, wider stateful procedures, and
+sum/product/dot expansion remain outstanding.
 
 **Active work package: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22).** This stage is intentionally broad; keep one implementation branch and make progress in independently reviewable, type-checking/tested slices. Read both [issue #20's original body](https://github.com/KodBena/gorith-rex/issues/20) (the DSL motivation and submitted technique corpus) and its [final Stage 0–1 handoff comment](https://github.com/KodBena/gorith-rex/issues/20#issuecomment-7662099912) (what was implemented, review hardening, and next-stage sequencing). They are context, not the active assignment.
 

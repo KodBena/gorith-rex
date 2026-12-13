@@ -9,6 +9,7 @@ from gorith_rex.strategy_catalogue import _guard_holds
 from gorith_rex import (
     AdditionCarryCountGuard,
     AllOfArithmeticGuards,
+    SubtractionBorrowCountGuard,
     ArithmeticDigitPosition,
     ArithmeticDigitWidth,
     AlwaysApplicable,
@@ -494,6 +495,115 @@ def test_carry_guard_is_bounded_non_negative_and_addition_only() -> None:
         )
     with pytest.raises(ValueError, match="fit within the declared operand width"):
         AdditionCarryCountGuard(left, right, 3, ArithmeticDigitWidth(2))
+
+
+def _subtraction_rule(
+    guard: ArithmeticStrategyGuard,
+) -> ArithmeticStrategyRule:
+    left = ArithmeticBindingName("minuend")
+    right = ArithmeticBindingName("subtrahend")
+    result = ArithmeticTemplateApply(
+        ArithmeticTemplateOperator.SUBTRACTION,
+        BoundOperandReference(left),
+        BoundOperandReference(right),
+    )
+    return ArithmeticStrategyRule(
+        ArithmeticStrategyRuleId("user.subtraction.borrow-feature"),
+        ArithmeticStrategyRuleVersion(1),
+        ArithmeticSourcePattern(ArithmeticOperationKind.SUBTRACTION, left, right),
+        guard,
+        ArithmeticProcedureTemplate(result),
+    )
+
+
+def _reference_decimal_borrow_count(minuend: int, subtrahend: int) -> int:
+    borrow = 0
+    count = 0
+    while minuend or subtrahend:
+        difference = minuend % 10 - subtrahend % 10 - borrow
+        borrow = int(difference < 0)
+        count += borrow
+        minuend //= 10
+        subtrahend //= 10
+    return count
+
+
+def test_subtraction_borrow_guard_matches_exhaustive_two_digit_reference() -> None:
+    minuend = ArithmeticBindingName("minuend")
+    subtrahend = ArithmeticBindingName("subtrahend")
+    width = ArithmeticDigitWidth(2)
+    for left_value in range(100):
+        for right_value in range(left_value + 1):
+            expected_count = _reference_decimal_borrow_count(left_value, right_value)
+            for candidate_count in range(2):
+                guard = SubtractionBorrowCountGuard(
+                    minuend, subtrahend, candidate_count, width,
+                )
+                assert _guard_holds(
+                    guard, {minuend: left_value, subtrahend: right_value},
+                ) is (candidate_count == expected_count)
+
+
+def test_subtraction_borrow_guard_enforces_domain_width_and_source_shape() -> None:
+    minuend = ArithmeticBindingName("minuend")
+    subtrahend = ArithmeticBindingName("subtrahend")
+    guard = SubtractionBorrowCountGuard(
+        minuend, subtrahend, 1, ArithmeticDigitWidth(2),
+    )
+    assert not _guard_holds(guard, {minuend: -1, subtrahend: 0})
+    assert not _guard_holds(guard, {minuend: 3, subtrahend: 4})
+    assert not _guard_holds(guard, {minuend: 100, subtrahend: 1})
+
+    multiplication_rule = _rule()
+    with pytest.raises(ValueError, match="require a subtraction source pattern"):
+        replace(multiplication_rule, guard=guard)
+
+    addition_rule = _addition_rule(AlwaysApplicable())
+    with pytest.raises(ValueError, match="require a subtraction source pattern"):
+        replace(addition_rule, guard=guard)
+
+    with pytest.raises(ValueError, match="less than the declared operand width"):
+        SubtractionBorrowCountGuard(
+            minuend, subtrahend, 2, ArithmeticDigitWidth(2),
+        )
+    with pytest.raises(ValueError, match="distinct source bindings"):
+        SubtractionBorrowCountGuard(
+            minuend, minuend, 0, ArithmeticDigitWidth(2),
+        )
+
+
+def test_subtraction_source_pattern_generates_exact_replayable_candidate() -> None:
+    minuend = ArithmeticBindingName("minuend")
+    subtrahend = ArithmeticBindingName("subtrahend")
+    guard = SubtractionBorrowCountGuard(
+        minuend, subtrahend, 3, ArithmeticDigitWidth(4),
+    )
+    rule = _subtraction_rule(guard)
+    generated = generate_arithmetic_strategy_candidates(
+        ArithmeticStrategyCatalogue((rule,)),
+        _repertoire(rule),
+        ArithmeticOperationKind.SUBTRACTION,
+        1000,
+        1,
+    )
+    assert isinstance(generated, ArithmeticStrategyGenerationComplete)
+    assert len(generated.candidates) == 1
+    witness = generated.candidates[0].witness
+    assert witness.result == 999
+    assert witness.replay() == 999
+    assert len(witness.operations) == 1
+    assert witness.operations[0].kind is PrimitiveKind.SUBTRACTION
+    assert witness.operations[0].operands == (1000, 1)
+
+    refused = generate_arithmetic_strategy_candidates(
+        ArithmeticStrategyCatalogue((rule,)),
+        _repertoire(rule),
+        ArithmeticOperationKind.SUBTRACTION,
+        1,
+        1000,
+    )
+    assert isinstance(refused, ArithmeticStrategyGenerationComplete)
+    assert refused.candidates == ()
 
 
 def test_feature_guards_are_integrated_through_candidate_generation() -> None:
