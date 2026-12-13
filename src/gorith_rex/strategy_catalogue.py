@@ -657,7 +657,7 @@ class ArithmeticProcedureExecutionWitness:
         if actual_names != expected_names:
             raise ValueError("procedure witness bindings do not match the rule source pattern")
         if not isinstance(self.expression, (
-            IntegerLiteral, Sum, Difference, Product, ExactQuotient,
+            IntegerLiteral, Sum, Difference, Product, ExactQuotient, DecimalShift,
         )):
             raise TypeError("procedure witness expression is outside the arithmetic template algebra")
         if not isinstance(self.operations, tuple) or any(
