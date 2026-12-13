@@ -358,7 +358,6 @@ class TerminalEvaluationCostBreakdown:
         return self.strategy_cost + self.legacy_primitive_operations
 
 
-@dataclass(frozen=True, slots=True)
 def _expression_at_path(expression: Expression, path: tuple[int, ...]) -> Expression:
     """Resolve the exact source expression addressed by a terminal operation path."""
     current = expression
@@ -390,6 +389,7 @@ def _expression_at_path(expression: Expression, path: tuple[int, ...]) -> Expres
     return current
 
 
+@dataclass(frozen=True, slots=True)
 class ProcedureAwareTerminalEvaluation:
     """Complete, reproducible terminal evaluation and its selected execution evidence."""
 
