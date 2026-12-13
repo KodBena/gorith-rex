@@ -18,6 +18,10 @@ from gorith_rex.fluency import (
     ColumnAdditionTrace,
     ColumnSubtractionColumn,
     ColumnSubtractionTrace,
+    SignedColumnSubtractionTrace,
+    SignedSubtractionMagnitudeAddition,
+    SignedSubtractionMagnitudeDifference,
+    SignedSubtractionResultSign,
     EstimatedFactFallbackPolicy,
     EstimatedFallbackFact,
     FactFallbackReason,
@@ -333,3 +337,97 @@ def test_column_subtraction_trace_rejects_unsupported_domains_and_widths() -> No
     maximum = ColumnSubtractionTrace.from_operands(10 ** 64 - 1, 1)
     assert len(maximum.columns) == 64
     assert maximum.replay() == 10 ** 64 - 2
+
+
+
+def test_signed_column_subtraction_selects_exact_magnitude_branches() -> None:
+    cases = (
+        (-37, 58, -95, SignedSubtractionMagnitudeAddition),
+        (37, -58, 95, SignedSubtractionMagnitudeAddition),
+        (5, 8, -3, SignedSubtractionMagnitudeDifference),
+        (-8, -5, -3, SignedSubtractionMagnitudeDifference),
+        (-5, -8, 3, SignedSubtractionMagnitudeDifference),
+        (0, 5, -5, SignedSubtractionMagnitudeDifference),
+        (5, 0, 5, SignedSubtractionMagnitudeDifference),
+        (0, -5, 5, SignedSubtractionMagnitudeDifference),
+        (-5, 0, -5, SignedSubtractionMagnitudeDifference),
+        (0, 0, 0, SignedSubtractionMagnitudeDifference),
+    )
+    for minuend, subtrahend, expected, operation_type in cases:
+        trace = SignedColumnSubtractionTrace.from_operands(minuend, subtrahend)
+        assert trace.result == expected
+        assert trace.replay() == expected
+        assert trace.result_sign is (
+            SignedSubtractionResultSign.NEGATIVE if expected < 0
+            else SignedSubtractionResultSign.POSITIVE if expected > 0
+            else SignedSubtractionResultSign.ZERO
+        )
+        assert isinstance(trace.magnitude_operation, operation_type)
+
+
+def test_signed_column_subtraction_replays_exhaustive_small_integer_domain() -> None:
+    for minuend in range(-99, 100):
+        for subtrahend in range(-99, 100):
+            trace = SignedColumnSubtractionTrace.from_operands(minuend, subtrahend)
+            expected = minuend - subtrahend
+            assert trace.result == expected
+            assert trace.replay() == expected
+            opposite_nonzero_signs = (
+                (minuend < 0 < subtrahend)
+                or (subtrahend < 0 < minuend)
+            )
+            if opposite_nonzero_signs:
+                assert isinstance(
+                    trace.magnitude_operation,
+                    SignedSubtractionMagnitudeAddition,
+                )
+                assert trace.magnitude_operation.trace.left_operand == abs(minuend)
+                assert trace.magnitude_operation.trace.right_operand == abs(subtrahend)
+            else:
+                assert isinstance(
+                    trace.magnitude_operation,
+                    SignedSubtractionMagnitudeDifference,
+                )
+                assert trace.magnitude_operation.trace.minuend == max(
+                    abs(minuend), abs(subtrahend),
+                )
+                assert trace.magnitude_operation.trace.subtrahend == min(
+                    abs(minuend), abs(subtrahend),
+                )
+
+
+def test_signed_column_subtraction_allows_a_carry_output_beyond_source_width() -> None:
+    operand = 10 ** 64 - 1
+    trace = SignedColumnSubtractionTrace.from_operands(-operand, operand)
+    assert isinstance(trace.magnitude_operation, SignedSubtractionMagnitudeAddition)
+    assert trace.result == -(2 * operand)
+    assert trace.replay() == -(2 * operand)
+    assert len(trace.magnitude_operation.trace.columns) == 65
+
+
+def test_signed_column_subtraction_refuses_tampered_branches_and_out_of_bound_inputs() -> None:
+    magnitude_difference = ColumnSubtractionTrace.from_operands(8, 5)
+    wrong_branch = SignedSubtractionMagnitudeDifference(
+        magnitude_difference,
+        SignedSubtractionResultSign.NEGATIVE,
+    )
+    with pytest.raises(TypeError, match="opposite-sign subtraction requires"):
+        SignedColumnSubtractionTrace(-5, 8, wrong_branch)
+
+    magnitude_addition = ColumnAdditionTrace.from_operands(5, 8)
+    wrong_addition_order = SignedSubtractionMagnitudeAddition(
+        ColumnAdditionTrace.from_operands(8, 5),
+        SignedSubtractionResultSign.NEGATIVE,
+    )
+    with pytest.raises(ValueError, match="ordered source magnitudes"):
+        SignedColumnSubtractionTrace(-5, 8, wrong_addition_order)
+
+    with pytest.raises(TypeError, match="same-sign or zero subtraction requires"):
+        SignedColumnSubtractionTrace(5, 8, SignedSubtractionMagnitudeAddition(
+            magnitude_addition,
+            SignedSubtractionResultSign.POSITIVE,
+        ))
+    with pytest.raises(ValueError, match="within 64 magnitude digits"):
+        SignedColumnSubtractionTrace.from_operands(-(10 ** 64), 0)
+    with pytest.raises(TypeError, match="exact integers"):
+        SignedColumnSubtractionTrace.from_operands(True, 0)
