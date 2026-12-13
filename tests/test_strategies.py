@@ -34,6 +34,7 @@ from gorith_rex import (
     MultiPairRegroupingWitness,
     NearDoubleAdditionExecution,
     PairRegroupingWitness,
+    PlaceValueGroupRecognition,
     ProceduralOnlyFactFallbackPolicy,
     PatternFallbackReason,
     ProceduralOnlyPatternFallbackPolicy,
@@ -372,6 +373,54 @@ def test_sum_regrouping_witness_records_the_selected_complement_pair() -> None:
         any(isinstance(node.recognition, ComplementToTenRecognition) for node in _walk(item.root))
         for item in grouped
     )
+
+
+def test_sum_generation_groups_same_decimal_place_value_pair() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("three-hundreds"), 300),
+        SumAddend(SumAddendIdentity("seven-units"), 7),
+        SumAddend(SumAddendIdentity("four-hundreds"), 400),
+    )
+    generated = generate_sum_strategies(addends, profile())
+    assert isinstance(generated, SumStrategyGenerationComplete)
+
+    selected = next(
+        item for item in generated.candidates
+        if isinstance(item.reorganization, PairRegroupingWitness)
+        and item.reorganization.selected_pair == (
+            SumAddendIdentity("three-hundreds"),
+            SumAddendIdentity("four-hundreds"),
+        )
+    )
+    pair_node = next(
+        node for node in _walk(selected.root)
+        if isinstance(node.recognition, PlaceValueGroupRecognition)
+    )
+    assert pair_node.recognition.place == ArithmeticDigitPosition(2)
+    assert pair_node.recognition.left_value == 300
+    assert pair_node.recognition.right_value == 400
+    assert pair_node.value == 700
+    assert selected.reorganization.evaluation_order == (
+        SumAddendIdentity("three-hundreds"),
+        SumAddendIdentity("four-hundreds"),
+        SumAddendIdentity("seven-units"),
+    )
+    assert selected.root.method.left_operand == 700
+    assert selected.root.method.right_operand == 7
+    assert selected.root.method.result == selected.result == 707
+
+
+def test_place_value_recognition_refuses_ambiguous_or_unbounded_shapes() -> None:
+    left = SumAddendIdentity("left")
+    right = SumAddendIdentity("right")
+    with pytest.raises(ValueError, match="non-units"):
+        PlaceValueGroupRecognition(left, right, 30, 40, ArithmeticDigitPosition(0))
+    with pytest.raises(ValueError, match="zero digits below"):
+        PlaceValueGroupRecognition(left, right, 31, 40, ArithmeticDigitPosition(1))
+    with pytest.raises(ValueError, match="exactly one nonzero digit"):
+        PlaceValueGroupRecognition(left, right, 3000, 4000, ArithmeticDigitPosition(2))
+    with pytest.raises(TypeError, match="requires an ArithmeticDigitPosition"):
+        PlaceValueGroupRecognition(left, right, 300, 400, 2)  # type: ignore[arg-type]
 
 
 def test_sum_generation_groups_multiple_disjoint_source_pairs() -> None:

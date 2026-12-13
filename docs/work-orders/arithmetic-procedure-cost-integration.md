@@ -247,9 +247,10 @@ rule/version, and rejects unsupported syntax or over-budget documents. It
 does not evaluate host-language expressions. Shifts, concatenation, cache
 state, and other unsupported semantics remain refused.
 
-The sum generator now enumerates bounded combinations of disjoint recognized
-source pairs, with a typed multi-pair witness preserving every source identity
-and the actual evaluation order. The additional `max_multi_pair_probes` limit
+The sum generator now recognizes bounded same-place-value source pairs (each
+operand is exactly one nonzero digit at the same non-units place), and enumerates
+bounded combinations of disjoint recognized source pairs, with typed witnesses
+preserving every source identity and the actual evaluation order. The additional `max_multi_pair_probes` limit
 is explicit in `SumStrategyLimits` and terminal model identity; generation
 reports the probe count and a dedicated truncation reason. This explores
 combinations of recognized pairs, not arbitrary source-term permutations.

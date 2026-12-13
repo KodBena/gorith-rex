@@ -17,6 +17,8 @@ from .fluency import (
     MeasuredPatternFluency,
     ProceduralOnlyPattern,
 )
+from .strategy_catalogue import ArithmeticDigitPosition
+
 
 @dataclass(frozen=True, slots=True, order=True)
 class SumAddendIdentity:
@@ -91,11 +93,41 @@ class NearDoubleRecognition:
             raise ValueError("near-double recognition requires adjacent integer addends")
 
 
+@dataclass(frozen=True, slots=True)
+class PlaceValueGroupRecognition:
+    """Recognize two source addends that are one digit at the same non-units place."""
+
+    left_identity: SumAddendIdentity
+    right_identity: SumAddendIdentity
+    left_value: int
+    right_value: int
+    place: ArithmeticDigitPosition
+
+    def __post_init__(self) -> None:
+        _validate_recognized_pair(
+            self.left_identity, self.right_identity, self.left_value, self.right_value,
+        )
+        if not isinstance(self.place, ArithmeticDigitPosition):
+            raise TypeError("place-value recognition requires an ArithmeticDigitPosition")
+        if self.place.value == 0:
+            raise ValueError("place-value grouping requires a non-units decimal place")
+        scale = 10 ** self.place.value
+        left_coefficient, left_remainder = divmod(self.left_value, scale)
+        right_coefficient, right_remainder = divmod(self.right_value, scale)
+        if left_remainder != 0 or right_remainder != 0:
+            raise ValueError("place-value operands must have zero digits below the selected place")
+        if not (1 <= left_coefficient <= 9 and 1 <= right_coefficient <= 9):
+            raise ValueError(
+                "place-value operands must each be exactly one nonzero digit at the selected place"
+            )
+
+
 SumPairRecognition: TypeAlias = (
     NoPairRecognition
     | ComplementToTenRecognition
     | DoubleRecognition
     | NearDoubleRecognition
+    | PlaceValueGroupRecognition
 )
 
 
@@ -103,6 +135,7 @@ class SumPatternKind(StrEnum):
     COMPLEMENT_TO_TEN = "complement_to_ten"
     DOUBLE = "double"
     NEAR_DOUBLE = "near_double"
+    PLACE_VALUE_GROUP = "place_value_group"
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +189,7 @@ class SumAdditionNode:
                 ComplementToTenRecognition,
                 DoubleRecognition,
                 NearDoubleRecognition,
+                PlaceValueGroupRecognition,
             ),
         ):
             raise TypeError("sum addition node requires typed pair-recognition evidence")
@@ -666,7 +700,12 @@ class _RecognizedSourcePair:
 
     left_index: int
     right_index: int
-    recognition: ComplementToTenRecognition | DoubleRecognition | NearDoubleRecognition
+    recognition: (
+        ComplementToTenRecognition
+        | DoubleRecognition
+        | NearDoubleRecognition
+        | PlaceValueGroupRecognition
+    )
 
     def __post_init__(self) -> None:
         if type(self.left_index) is not int or self.left_index < 0:
@@ -675,7 +714,12 @@ class _RecognizedSourcePair:
             raise ValueError("recognized source-pair indices must be strictly ordered")
         if not isinstance(
             self.recognition,
-            (ComplementToTenRecognition, DoubleRecognition, NearDoubleRecognition),
+            (
+                ComplementToTenRecognition,
+                DoubleRecognition,
+                NearDoubleRecognition,
+                PlaceValueGroupRecognition,
+            ),
         ):
             raise TypeError("recognized source pair requires positive typed recognition evidence")
 
@@ -971,7 +1015,33 @@ def _recognize_sum_pair(left: SumAddend, right: SumAddend) -> SumPairRecognition
         )
     if abs(left.value - right.value) == 1:
         return NearDoubleRecognition(left.identity, right.identity, left.value, right.value)
-    return NoPairRecognition()
+    place_recognition = _recognize_place_value_group(left, right)
+    return place_recognition if place_recognition is not None else NoPairRecognition()
+
+
+def _recognize_place_value_group(
+    left: SumAddend,
+    right: SumAddend,
+) -> PlaceValueGroupRecognition | None:
+    """Find a non-units place at which both operands are one-digit values."""
+    for place_value in range(1, 64):
+        scale = 10 ** place_value
+        left_coefficient, left_remainder = divmod(left.value, scale)
+        right_coefficient, right_remainder = divmod(right.value, scale)
+        if (
+            left_remainder == 0
+            and right_remainder == 0
+            and 1 <= left_coefficient <= 9
+            and 1 <= right_coefficient <= 9
+        ):
+            return PlaceValueGroupRecognition(
+                left.identity,
+                right.identity,
+                left.value,
+                right.value,
+                ArithmeticDigitPosition(place_value),
+            )
+    return None
 
 
 def _left_fold_blueprint(terms: tuple[_SumBlueprint, ...]) -> _SumBlueprint:
@@ -1030,6 +1100,8 @@ def _sum_strategy_identity(
         pattern = SumPatternKind.DOUBLE.value
     elif isinstance(pair_node.recognition, NearDoubleRecognition):
         pattern = SumPatternKind.NEAR_DOUBLE.value
+    elif isinstance(pair_node.recognition, PlaceValueGroupRecognition):
+        pattern = SumPatternKind.PLACE_VALUE_GROUP.value
     return (
         f"{pattern}:{pair[0].value!r}+{pair[1].value!r}:"
         f"{tree_identity}"

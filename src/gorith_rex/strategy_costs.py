@@ -30,6 +30,7 @@ from .multiplication_procedures import (
 )
 from .sum_strategies import (
     ComplementToTenRecognition, DoubleRecognition, NearDoubleRecognition,
+    PlaceValueGroupRecognition,
     ExpressionOrderSelectionEvidence, PairGroupingSelectionEvidence,
     MultiPairGroupingSelectionEvidence, PairRegroupingWitness,
     MultiPairRegroupingWitness, OriginalOrderEvaluation, SumAdditionNode,
@@ -200,6 +201,7 @@ PatternRecognitionEvidence: TypeAlias = (
     ComplementToTenRecognition
     | DoubleRecognition
     | NearDoubleRecognition
+    | PlaceValueGroupRecognition
     | ProductPlusFactorRecognition
     | ProductDoublingRecognition
     | RepeatedAdditionRecognition

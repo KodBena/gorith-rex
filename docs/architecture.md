@@ -376,8 +376,10 @@ incomplete result.
 An n-term sum retains one stable identity per original addend. Evaluation trees
 retain those identities at their leaves, and the regrouping witness carries the
 original order, actual evaluation order, and selected pair. The candidate family compares expression-order left fold with one recognized
-source pair grouped first (units complements to ten, doubles, and near-doubles),
-and combinations of multiple disjoint recognized source pairs. Multi-pair
+source pair grouped first (units complements to ten, doubles, near-doubles,
+and same-place-value pairs whose operands are each exactly one nonzero digit at
+that non-units decimal place), and combinations of multiple disjoint
+recognized source pairs. Multi-pair
 alternatives retain a typed witness for every source pair, their canonical
 source order, and the resulting evaluation order. The generator enumerates
 combinations of recognized source pairs, not permutations of source terms;
@@ -385,7 +387,10 @@ the independent `max_multi_pair_probes` budget is part of
 `SumStrategyLimits`, hence part of procedure-aware terminal model identity.
 The result exposes the number of grouping probes and reports
 `MULTI_PAIR_PROBE_LIMIT` when the declared grouping family was not fully
-examined. Each internal addition remains priced from its actual child values.
+examined. Each internal addition remains priced from its actual child values. A
+place-value group is a recognition over two original source addends only; it
+does not split an addend into synthetic digit fragments or claim a full
+place-value decomposition procedure.
 Pair probes and final procedure candidates have independent deterministic
 bounds. Too many source terms, exhausted pair probes, or exhausted candidate
 budgets produce a typed truncated result, never a result labelled complete.
