@@ -359,6 +359,37 @@ class TerminalEvaluationCostBreakdown:
 
 
 @dataclass(frozen=True, slots=True)
+def _expression_at_path(expression: Expression, path: tuple[int, ...]) -> Expression:
+    """Resolve the exact source expression addressed by a terminal operation path."""
+    current = expression
+    for index in path:
+        if type(index) is not int or index < 0:
+            raise ValueError("terminal expression path must contain non-negative child indices")
+        if isinstance(current, Sum):
+            if index >= len(current.terms):
+                raise ValueError("terminal expression path exceeds a Sum's source terms")
+            current = current.terms[index]
+        elif isinstance(current, Product):
+            if index not in (0, 1):
+                raise ValueError("terminal expression path must select a Product child")
+            current = current.left if index == 0 else current.right
+        elif isinstance(current, Difference):
+            if index not in (0, 1):
+                raise ValueError("terminal expression path must select a Difference child")
+            current = current.minuend if index == 0 else current.subtrahend
+        elif isinstance(current, ExactQuotient):
+            if index not in (0, 1):
+                raise ValueError("terminal expression path must select an ExactQuotient child")
+            current = current.numerator if index == 0 else current.denominator
+        elif isinstance(current, Power):
+            if index != 0:
+                raise ValueError("terminal expression path must select the Power base")
+            current = current.base
+        else:
+            raise ValueError("terminal expression path descends through a leaf expression")
+    return current
+
+
 class ProcedureAwareTerminalEvaluation:
     """Complete, reproducible terminal evaluation and its selected execution evidence."""
 
@@ -447,6 +478,19 @@ class ProcedureAwareTerminalEvaluation:
             ):
                 raise TypeError("dot-product pricing lost its source tree generation")
             source_terms = tree_generation.candidates[0].source_terms
+            source_expression = _expression_at_path(
+                self.expression, dot_pricing.expression_path,
+            )
+            if not isinstance(source_expression, DotProduct):
+                raise ValueError("dot-product tree pricing path does not identify a DotProduct source")
+            expected_source_terms = tuple(
+                DotProductTerm(axis, left, right)
+                for axis, left, right in source_expression.axis_pairs
+            )
+            if source_terms != expected_source_terms:
+                raise ValueError(
+                    "dot-product tree source AxisId/factor terms differ from the terminal expression"
+                )
             for term in source_terms:
                 expected_site = OperationSite(dot_pricing.expression_path, term.axis)
                 matching_operations = tuple(

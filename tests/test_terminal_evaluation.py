@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from decimal import Decimal
 from typing import assert_never
 
@@ -729,8 +730,28 @@ def test_dot_product_terminal_tree_preserves_axis_pairing_and_prices_actual_sums
     assert terminal.breakdown.legacy_primitive_operations == Cost.parse(0)
     assert terminal.profile_id == ArithmeticFluencyProfileId("synthetic-profile")
 
+    swapped_pairing = DotProduct(
+        Vector((
+            VectorComponent(AxisId(5), 3),
+            VectorComponent(AxisId(1), 1),
+            VectorComponent(AxisId(9), 2),
+        )),
+        Vector((
+            VectorComponent(AxisId(9), 2),
+            VectorComponent(AxisId(5), 2),
+            VectorComponent(AxisId(1), 5),
+        )),
+    )
+    assert expression_value(swapped_pairing) == terminal.value
+    with pytest.raises(ValueError, match="source AxisId/factor terms"):
+        replace(
+            terminal,
+            expression=swapped_pairing,
+            evaluation_plan=default_evaluation_planner(swapped_pairing),
+        )
 
-def test_dot_product_shift_adjustments_keep_side_and_axis_operation_sites() -> None:
+
+def test_dot_product_shift_adjustments_keep_side_and_axis_operation_sites() -> None
     left = ShiftedVector(Vector((
         VectorComponent(AxisId(4), 2),
         VectorComponent(AxisId(8), 4),
