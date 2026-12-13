@@ -761,7 +761,10 @@ def _guard_holds(
         if left >= width_limit or right >= width_limit:
             return False
         trace = ColumnAdditionTrace.from_operands(left, right)
-        return sum(column.outgoing_carry for column in trace.columns) == guard.expected_carries
+        carry_count: int = 0
+        for column in trace.columns:
+            carry_count += column.outgoing_carry
+        return carry_count == guard.expected_carries
     if isinstance(guard, ExactDivisibilityGuard):
         divisor = values[guard.divisor_binding]
         return divisor != 0 and values[guard.dividend_binding] % divisor == 0

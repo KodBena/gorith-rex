@@ -399,7 +399,9 @@ def test_digit_count_guard_matches_signed_magnitudes_exhaustively() -> None:
         assert _guard_holds(matching, values)
         assert not _guard_holds(non_matching, values)
 
-    over_width = OperandDigitCountGuard(binding, 4, ArithmeticDigitWidth(3))
+    with pytest.raises(ValueError, match="fit within its declared maximum width"):
+        OperandDigitCountGuard(binding, 4, ArithmeticDigitWidth(3))
+    over_width = OperandDigitCountGuard(binding, 3, ArithmeticDigitWidth(3))
     assert not _guard_holds(over_width, {binding: 1000})
 
 
@@ -419,7 +421,9 @@ def test_digit_position_guard_matches_zero_padded_decimal_digits_exhaustively() 
 
     padded_zero = OperandDigitAtPositionGuard(binding, 2, 0, width)
     assert _guard_holds(padded_zero, {binding: 7})
-    too_wide = OperandDigitAtPositionGuard(binding, 2, 0, ArithmeticDigitWidth(2))
+    with pytest.raises(ValueError, match="within its declared maximum width"):
+        OperandDigitAtPositionGuard(binding, 2, 0, ArithmeticDigitWidth(2))
+    too_wide = OperandDigitAtPositionGuard(binding, 1, 0, ArithmeticDigitWidth(2))
     assert not _guard_holds(too_wide, {binding: 100})
 
 
