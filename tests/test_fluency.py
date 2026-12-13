@@ -407,17 +407,13 @@ def test_signed_column_subtraction_allows_a_carry_output_beyond_source_width() -
 
 def test_signed_column_subtraction_refuses_tampered_branches_and_out_of_bound_inputs() -> None:
     magnitude_difference = ColumnSubtractionTrace.from_operands(8, 5)
-    wrong_branch = SignedSubtractionMagnitudeDifference(
-        magnitude_difference,
-        SignedSubtractionResultSign.NEGATIVE,
-    )
+    wrong_branch = SignedSubtractionMagnitudeDifference(magnitude_difference)
     with pytest.raises(TypeError, match="opposite-sign subtraction requires"):
         SignedColumnSubtractionTrace(-5, 8, wrong_branch)
 
     magnitude_addition = ColumnAdditionTrace.from_operands(5, 8)
     wrong_addition_order = SignedSubtractionMagnitudeAddition(
         ColumnAdditionTrace.from_operands(8, 5),
-        SignedSubtractionResultSign.NEGATIVE,
     )
     with pytest.raises(ValueError, match="ordered source magnitudes"):
         SignedColumnSubtractionTrace(-5, 8, wrong_addition_order)
@@ -425,7 +421,6 @@ def test_signed_column_subtraction_refuses_tampered_branches_and_out_of_bound_in
     with pytest.raises(TypeError, match="same-sign or zero subtraction requires"):
         SignedColumnSubtractionTrace(5, 8, SignedSubtractionMagnitudeAddition(
             magnitude_addition,
-            SignedSubtractionResultSign.POSITIVE,
         ))
     with pytest.raises(ValueError, match="within 64 magnitude digits"):
         SignedColumnSubtractionTrace.from_operands(-(10 ** 64), 0)

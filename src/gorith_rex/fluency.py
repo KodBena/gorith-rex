@@ -738,21 +738,13 @@ def _signed_subtraction_result_sign(value: int) -> SignedSubtractionResultSign:
 
 @dataclass(frozen=True, slots=True)
 class SignedSubtractionMagnitudeAddition:
-    """Opposite-sign subtraction: add magnitudes and retain the minuend's sign."""
+    """Opposite-sign subtraction represented by an exact magnitude addition."""
 
     trace: ColumnAdditionTrace
-    result_sign: SignedSubtractionResultSign
 
     def __post_init__(self) -> None:
         if not isinstance(self.trace, ColumnAdditionTrace):
             raise TypeError("signed magnitude addition requires a ColumnAdditionTrace")
-        if not isinstance(self.result_sign, SignedSubtractionResultSign):
-            raise TypeError("signed magnitude addition requires a typed result sign")
-        if self.result_sign not in (
-            SignedSubtractionResultSign.NEGATIVE,
-            SignedSubtractionResultSign.POSITIVE,
-        ):
-            raise ValueError("opposite-sign magnitude addition must have a nonzero result sign")
 
 
 @dataclass(frozen=True, slots=True)
@@ -760,16 +752,10 @@ class SignedSubtractionMagnitudeDifference:
     """Same-sign/zero subtraction: subtract the smaller magnitude from the larger."""
 
     trace: ColumnSubtractionTrace
-    result_sign: SignedSubtractionResultSign
 
     def __post_init__(self) -> None:
         if not isinstance(self.trace, ColumnSubtractionTrace):
             raise TypeError("signed magnitude difference requires a ColumnSubtractionTrace")
-        if not isinstance(self.result_sign, SignedSubtractionResultSign):
-            raise TypeError("signed magnitude difference requires a typed result sign")
-        expected_sign = _signed_subtraction_result_sign(self.trace.result)
-        if self.result_sign is not expected_sign:
-            raise ValueError("magnitude-difference result sign does not match its exact magnitude")
 
 
 SignedSubtractionMagnitudeOperation: TypeAlias = (
@@ -811,38 +797,26 @@ class SignedColumnSubtractionTrace:
                 raise TypeError(
                     "opposite-sign subtraction requires the magnitude-addition branch"
                 )
-            expected_trace = ColumnAdditionTrace.from_operands(
+            expected_addition_trace = ColumnAdditionTrace.from_operands(
                 abs(self.minuend), abs(self.subtrahend),
             )
-            expected_sign = (
-                SignedSubtractionResultSign.NEGATIVE
-                if self.minuend < 0
-                else SignedSubtractionResultSign.POSITIVE
-            )
-            if self.magnitude_operation.trace != expected_trace:
+            if self.magnitude_operation.trace != expected_addition_trace:
                 raise ValueError(
                     "signed magnitude-addition trace does not match the ordered source magnitudes"
                 )
-            if self.magnitude_operation.result_sign is not expected_sign:
-                raise ValueError("signed magnitude-addition sign must match the source minuend")
         else:
             if not isinstance(self.magnitude_operation, SignedSubtractionMagnitudeDifference):
                 raise TypeError(
                     "same-sign or zero subtraction requires the magnitude-difference branch"
                 )
-            expected_trace = ColumnSubtractionTrace.from_operands(
+            expected_difference_trace = ColumnSubtractionTrace.from_operands(
                 max(abs(self.minuend), abs(self.subtrahend)),
                 min(abs(self.minuend), abs(self.subtrahend)),
             )
-            expected_sign = _signed_subtraction_result_sign(
-                self.minuend - self.subtrahend,
-            )
-            if self.magnitude_operation.trace != expected_trace:
+            if self.magnitude_operation.trace != expected_difference_trace:
                 raise ValueError(
                     "signed magnitude-difference trace does not match the ordered source magnitudes"
                 )
-            if self.magnitude_operation.result_sign is not expected_sign:
-                raise ValueError("signed magnitude-difference sign does not match the source result")
 
         if self.replay() != self.result:
             raise ValueError("signed column-subtraction trace does not reproduce the exact difference")
@@ -869,9 +843,6 @@ class SignedColumnSubtractionTrace:
         if opposite_nonzero_signs:
             operation: SignedSubtractionMagnitudeOperation = SignedSubtractionMagnitudeAddition(
                 ColumnAdditionTrace.from_operands(abs(minuend), abs(subtrahend)),
-                SignedSubtractionResultSign.NEGATIVE
-                if minuend < 0
-                else SignedSubtractionResultSign.POSITIVE,
             )
         else:
             operation = SignedSubtractionMagnitudeDifference(
@@ -879,13 +850,13 @@ class SignedColumnSubtractionTrace:
                     max(abs(minuend), abs(subtrahend)),
                     min(abs(minuend), abs(subtrahend)),
                 ),
-                _signed_subtraction_result_sign(minuend - subtrahend),
             )
         return cls(minuend, subtrahend, operation)
 
     @property
     def result_sign(self) -> SignedSubtractionResultSign:
-        return self.magnitude_operation.result_sign
+        """Derive sign from the ordered signed source operands, never the magnitude alone."""
+        return _signed_subtraction_result_sign(self.minuend - self.subtrahend)
 
     @property
     def magnitude(self) -> int:
