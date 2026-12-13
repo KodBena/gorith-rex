@@ -37,6 +37,7 @@ from gorith_rex import (
     DotProductTreeGenerationComplete,
     DotProductTreeGenerationTruncated,
     DotProductTreeLimits,
+    DotProductTreeTruncationReason,
     ProductNodeProcedureRefusal,
     CostedSumStrategy,
     ArithmeticStrategyCostModel,
@@ -908,6 +909,28 @@ def test_dot_product_candidate_truncation_and_node_pricing_truncation_are_termin
     )
     assert not node_accumulation.candidate_generation_complete
     assert not node_limited.candidate_generation_complete
+
+    node_probe_limited_model = _model(
+        _profile(procedural_only=True),
+        dot_product_tree_limits=DotProductTreeLimits(max_node_pricing_probes=2),
+    )
+    node_probe_limited = node_probe_limited_model.terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    node_probe_accumulation = next(
+        item for item in node_probe_limited.decisions
+        if isinstance(item, TerminalOperationPricing)
+        and any(isinstance(alternative, CostedDotProductTree) for alternative in item.alternatives)
+    )
+    assert isinstance(
+        node_probe_accumulation.candidate_generation[0],
+        DotProductTreeGenerationTruncated,
+    )
+    assert DotProductTreeTruncationReason.NODE_PRICING_LIMIT in (
+        node_probe_accumulation.candidate_generation[0].reasons
+    )
+    assert not node_probe_accumulation.candidate_generation_complete
+    assert node_probe_limited_model.identity != default_model.identity
 
 
 def test_dot_product_node_refusal_preserves_evidence_and_does_not_reprice_products(

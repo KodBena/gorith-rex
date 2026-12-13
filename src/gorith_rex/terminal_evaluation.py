@@ -25,6 +25,7 @@ from .costs import (
     expression_operations,
 )
 from .domain import (
+    AxisId,
     Difference,
     DotProduct,
     ExactQuotient,
@@ -1193,10 +1194,10 @@ def _price_dot_product_tree_operation(
                     strategy.strategy_id,
                     node_complete,
                 )
-                priced = price_sum_strategy_candidate(
+                priced_sum = price_sum_strategy_candidate(
                     strategy, model.strategy_cost_model, evidence,
                 )
-                alternatives.append(CostedDotProductNodeProcedure(priced, evidence))
+                alternatives.append(CostedDotProductNodeProcedure(priced_sum, evidence))
             for declared in declarative_generation.candidates:
                 evidence = DotProductNodeProcedureSelectionEvidence(
                     candidate.strategy_id,
@@ -1207,10 +1208,10 @@ def _price_dot_product_tree_operation(
                     declared.strategy_id,
                     node_complete,
                 )
-                priced = price_declarative_arithmetic_strategy(
+                priced_declarative = price_declarative_arithmetic_strategy(
                     declared, model.strategy_cost_model, evidence,
                 )
-                alternatives.append(CostedDotProductNodeProcedure(priced, evidence))
+                alternatives.append(CostedDotProductNodeProcedure(priced_declarative, evidence))
 
             node_pricings.append(DotProductNodeProcedurePricing(
                 candidate.strategy_id,
@@ -1231,7 +1232,7 @@ def _price_dot_product_tree_operation(
         and all(_generation_is_complete(item) for item in candidate_generation[1:])
     )
     ranked_candidates: list[CostedDotProductTree] = []
-    for candidate, node_pricings in priced_candidates:
+    for candidate, priced_node_sequence in priced_candidates:
         selection = DotProductTreeSelectionEvidence(
             len(priced_candidates),
             candidate.strategy_id,
@@ -1239,7 +1240,7 @@ def _price_dot_product_tree_operation(
         )
         ranked_candidates.append(price_dot_product_tree_candidate(
             candidate,
-            node_pricings,
+            priced_node_sequence,
             model.strategy_cost_model,
             selection,
         ))
