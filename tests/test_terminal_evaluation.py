@@ -6,6 +6,7 @@ from typing import assert_never
 
 import pytest
 
+import gorith_rex.terminal_evaluation as terminal_evaluation_module
 from gorith_rex import (
     ArithmeticBindingName,
     AlwaysApplicable,
@@ -21,10 +22,21 @@ from gorith_rex import (
     ArithmeticProcedureTemplate,
     ArithmeticSourcePattern,
     ArithmeticStrategyCatalogue,
+    ArithmeticStrategyGenerationComplete,
     ArithmeticStrategyGenerationTruncated,
     CostedDeclarativeArithmeticStrategy,
+    CostedDotProductTree,
     CostedMultiplicationProcedure,
     CostedProductTree,
+    DotProductAdditionNode,
+    DotProductNodeProcedureRefusal,
+    DotProductOriginalOrderEvaluation,
+    DotProductPairRegroupingWitness,
+    DotProductTerm,
+    DotProductTermLeaf,
+    DotProductTreeGenerationComplete,
+    DotProductTreeGenerationTruncated,
+    DotProductTreeLimits,
     ProductNodeProcedureRefusal,
     CostedSumStrategy,
     ArithmeticStrategyCostModel,
@@ -60,6 +72,7 @@ from gorith_rex import (
     ProductTreeGenerationTruncated,
     ProductTreeLimits,
     ProductEvaluationNode,
+    ShiftedVector,
     ProductFactorLeaf,
     ProductMultiplicationNode,
     NoReorganization,
@@ -76,7 +89,11 @@ from gorith_rex import (
     SumAdditionNode,
     SumAddendLeaf,
     SumAddendIdentity,
+    SumAddend,
+    SumStrategyGenerationTruncated,
+    SumStrategyLimits,
     SumStrategyPlan,
+    SumStrategyTruncationReason,
     SumEvaluationNode,
     TriangularFormulaExecution,
     ProcedureAwareTerminalEvaluation,
@@ -85,6 +102,7 @@ from gorith_rex import (
     TerminalStrategyChoiceEvidence,
     Vector,
     VectorComponent,
+    VectorOperandSide,
     VectorSum,
     WorkingMemoryFootprint,
     default_catalogue,
@@ -220,6 +238,10 @@ class SyntheticStrategyCosts(ArithmeticStrategyCostModel):
             return Cost.parse(2)
         if isinstance(evidence, ProductOriginalOrderEvaluation):
             return Cost.parse(0)
+        if isinstance(evidence, DotProductPairRegroupingWitness):
+            return Cost.parse(2)
+        if isinstance(evidence, DotProductOriginalOrderEvaluation):
+            return Cost.parse(0)
         if isinstance(evidence, MultiPairRegroupingWitness):
             return Cost.parse(2 * len(evidence.selected_pairs))
         if isinstance(evidence, PairRegroupingWitness):
@@ -238,7 +260,9 @@ def _model(
     catalogue: ArithmeticStrategyCatalogue = ArithmeticStrategyCatalogue(()),
     repertoire: ArithmeticStrategyRepertoire = ArithmeticStrategyRepertoire(()),
     strategy_limits: ArithmeticStrategyLimits = ArithmeticStrategyLimits(),
+    sum_limits: SumStrategyLimits = SumStrategyLimits(),
     product_tree_limits: ProductTreeLimits = ProductTreeLimits(),
+    dot_product_tree_limits: DotProductTreeLimits = DotProductTreeLimits(),
 ) -> ProcedureAwareCostModel:
     return ProcedureAwareCostModel(
         load_default_cost_profile(),
@@ -247,7 +271,9 @@ def _model(
         catalogue,
         repertoire,
         strategy_limits=strategy_limits,
+        sum_limits=sum_limits,
         product_tree_limits=product_tree_limits,
+        dot_product_tree_limits=dot_product_tree_limits,
     )
 
 
@@ -618,40 +644,350 @@ def test_multi_digit_n_term_sum_prices_every_intermediate_binary_operation() -> 
     assert left_fold.result == terminal.value == sum(source)
 
 
-def test_dot_product_keeps_axis_factor_pairing_and_uses_only_primitive_evidence() -> None:
+def test_dot_product_terminal_tree_preserves_axis_pairing_and_prices_actual_sums() -> None:
     left = Vector((
         VectorComponent(AxisId(5), 2),
-        VectorComponent(AxisId(1), 3),
+        VectorComponent(AxisId(1), 5),
+        VectorComponent(AxisId(9), 2),
     ))
+    # The right-hand storage order differs; axis_pairs, not tuple position, owns pairing.
     right = Vector((
-        VectorComponent(AxisId(1), 7),
-        VectorComponent(AxisId(5), 11),
+        VectorComponent(AxisId(9), 2),
+        VectorComponent(AxisId(5), 3),
+        VectorComponent(AxisId(1), 1),
     ))
     expression = DotProduct(left, right)
-    profile = _profile((
-        _fact(ArithmeticFactKind.MULTIPLICATION, 2, 11),
-        _fact(ArithmeticFactKind.MULTIPLICATION, 3, 7),
-    ), procedural_only=True)
+    profile = _profile(procedural_only=True)
     terminal = _model(profile).terminal_evaluation(
         expression, default_evaluation_planner(expression),
     )
     operations = tuple(
         item for item in terminal.decisions if isinstance(item, TerminalOperationPricing)
     )
-    products = tuple(item for item in operations if item.kind.value == "multiplication")
-    additions = tuple(item for item in operations if item.kind.value == "addition")
-
-    assert tuple((item.site.axis_id, item.operands) for item in products) == (
-        (AxisId(5), (2, 11)),
-        (AxisId(1), (3, 7)),
+    products = tuple(item for item in operations if item.kind is PrimitiveKind.MULTIPLICATION)
+    accumulations = tuple(
+        item for item in operations
+        if item.kind is PrimitiveKind.ADDITION
+        and any(isinstance(alternative, CostedDotProductTree) for alternative in item.alternatives)
     )
-    assert len(additions) == 1
-    assert additions[0].site.axis_id == AxisId(1)
-    assert additions[0].operands == (22, 21)
-    assert terminal.value == 43
+
+    assert tuple((item.site.axis_id, item.operands, item.result) for item in products) == (
+        (AxisId(5), (2, 3), 6),
+        (AxisId(1), (5, 1), 5),
+        (AxisId(9), (2, 2), 4),
+    )
+    assert len(accumulations) == 1
+    operation = accumulations[0]
+    assert operation.site.axis_id is None
+    assert operation.operands == (6, 5, 4)
+    assert operation.result == terminal.value == 15
+    assert isinstance(operation.candidate_generation[0], DotProductTreeGenerationComplete)
+
+    baseline = next(
+        item for item in operation.alternatives
+        if isinstance(item, CostedDotProductTree)
+        and isinstance(item.candidate.reorganization, DotProductOriginalOrderEvaluation)
+    )
+    regrouped = next(
+        item for item in operation.alternatives
+        if isinstance(item, CostedDotProductTree)
+        and isinstance(item.candidate.reorganization, DotProductPairRegroupingWitness)
+        and item.candidate.reorganization.selected_pair == (AxisId(5), AxisId(9))
+    )
+    assert baseline.candidate.source_terms == (
+        DotProductTerm(AxisId(5), 2, 3),
+        DotProductTerm(AxisId(1), 5, 1),
+        DotProductTerm(AxisId(9), 2, 2),
+    )
+    assert tuple(
+        (item.node.left_operand, item.node.right_operand, item.node.value)
+        for item in baseline.node_pricings
+    ) == ((6, 5, 11), (11, 4, 15))
+    assert tuple(
+        (item.node.left_operand, item.node.right_operand, item.node.value)
+        for item in regrouped.node_pricings
+    ) == ((6, 4, 10), (10, 5, 15))
+    assert baseline.candidate.root.source_axes == (
+        AxisId(5), AxisId(1), AxisId(9),
+    )
+    assert regrouped.candidate.root.source_axes == (
+        AxisId(5), AxisId(9), AxisId(1),
+    )
+    assert baseline.candidate.root.value == regrouped.candidate.root.value == terminal.value
+    assert baseline.breakdown.total != regrouped.breakdown.total
+    assert all(
+        node_pricing.selected.selection_evidence.left_axes == node_pricing.node.left.source_axes
+        and node_pricing.selected.selection_evidence.right_axes == node_pricing.node.right.source_axes
+        and node_pricing.selected.breakdown.total == node_pricing.selected.candidate.breakdown.total
+        for tree in (baseline, regrouped)
+        for node_pricing in tree.node_pricings
+    )
     assert terminal.primitive_operations == ()
     assert terminal.breakdown.legacy_primitive_operations == Cost.parse(0)
     assert terminal.profile_id == ArithmeticFluencyProfileId("synthetic-profile")
+
+
+def test_dot_product_shift_adjustments_keep_side_and_axis_operation_sites() -> None:
+    left = ShiftedVector(Vector((
+        VectorComponent(AxisId(4), 2),
+        VectorComponent(AxisId(8), 4),
+    )), 1)
+    right = ShiftedVector(Vector((
+        VectorComponent(AxisId(8), 3),
+        VectorComponent(AxisId(4), 5),
+    )), 2)
+    expression = DotProduct(left, right)
+    terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    operations = tuple(
+        item for item in terminal.decisions if isinstance(item, TerminalOperationPricing)
+    )
+    shifts = tuple(item for item in operations if item.site.vector_side is not None)
+    products = tuple(
+        item for item in operations
+        if item.kind is PrimitiveKind.MULTIPLICATION
+    )
+    accumulation = next(
+        item for item in operations
+        if item.kind is PrimitiveKind.ADDITION
+        and item.site.axis_id is None
+        and any(isinstance(alternative, CostedDotProductTree) for alternative in item.alternatives)
+    )
+
+    assert tuple(
+        (item.site.axis_id, item.site.vector_side, item.operands, item.result)
+        for item in shifts
+    ) == (
+        (AxisId(4), VectorOperandSide.LEFT, (2, 1), 3),
+        (AxisId(4), VectorOperandSide.RIGHT, (5, 2), 7),
+        (AxisId(8), VectorOperandSide.LEFT, (4, 1), 5),
+        (AxisId(8), VectorOperandSide.RIGHT, (3, 2), 5),
+    )
+    assert tuple(
+        (item.site.axis_id, item.operands, item.result) for item in products
+    ) == (
+        (AxisId(4), (3, 7), 21),
+        (AxisId(8), (5, 5), 25),
+    )
+    assert accumulation.operands == (21, 25)
+    assert accumulation.result == terminal.value == 46
+    assert len(shifts) == 4
+    assert terminal.primitive_operations == ()
+
+
+def test_dot_product_signed_and_over_axis_inputs_keep_sequential_accumulation() -> None:
+    signed = DotProduct(
+        Vector((
+            VectorComponent(AxisId(0), -2),
+            VectorComponent(AxisId(1), 3),
+        )),
+        Vector((
+            VectorComponent(AxisId(0), 4),
+            VectorComponent(AxisId(1), 5),
+        )),
+    )
+    signed_result = _model(_profile(procedural_only=True)).terminal_evaluation(
+        signed, default_evaluation_planner(signed),
+    )
+    assert signed_result.value == 7
+    assert not any(
+        isinstance(alternative, CostedDotProductTree)
+        for decision in signed_result.decisions
+        if isinstance(decision, TerminalOperationPricing)
+        for alternative in decision.alternatives
+    )
+    signed_fallbacks = tuple(
+        decision for decision in signed_result.decisions
+        if isinstance(decision, TerminalPrimitiveFallback)
+    )
+    assert tuple(
+        operation.kind for fallback in signed_fallbacks for operation in fallback.operations
+    ) == (PrimitiveKind.MULTIPLICATION, PrimitiveKind.ADDITION)
+    assert tuple(
+        operation.site.axis_id for fallback in signed_fallbacks for operation in fallback.operations
+    ) == (AxisId(0), AxisId(1))
+
+    over_bound = DotProduct(
+        Vector((
+            VectorComponent(AxisId(0), 2),
+            VectorComponent(AxisId(1), 4),
+            VectorComponent(AxisId(2), 6),
+        )),
+        Vector((
+            VectorComponent(AxisId(2), 7),
+            VectorComponent(AxisId(0), 3),
+            VectorComponent(AxisId(1), 5),
+        )),
+    )
+    model = _model(
+        _profile(procedural_only=True),
+        dot_product_tree_limits=DotProductTreeLimits(max_axes=2),
+    )
+    over_bound_result = model.terminal_evaluation(
+        over_bound, default_evaluation_planner(over_bound),
+    )
+    over_bound_additions = tuple(
+        decision for decision in over_bound_result.decisions
+        if isinstance(decision, TerminalOperationPricing)
+        and decision.kind is PrimitiveKind.ADDITION
+    )
+    assert over_bound_result.value == 2 * 3 + 4 * 5 + 6 * 7
+    assert tuple(
+        (item.site.axis_id, item.operands, item.result) for item in over_bound_additions
+    ) == (
+        (AxisId(1), (6, 20), 26),
+        (AxisId(2), (26, 42), 68),
+    )
+    assert not any(
+        isinstance(generation, (DotProductTreeGenerationComplete, DotProductTreeGenerationTruncated))
+        for decision in over_bound_result.decisions
+        if isinstance(decision, (TerminalOperationPricing, TerminalPrimitiveFallback))
+        for generation in decision.candidate_generation
+    )
+
+
+def test_dot_product_candidate_truncation_and_node_pricing_truncation_are_terminal_evidence() -> None:
+    expression = DotProduct(
+        Vector((
+            VectorComponent(AxisId(2), 2),
+            VectorComponent(AxisId(5), 5),
+            VectorComponent(AxisId(8), 2),
+        )),
+        Vector((
+            VectorComponent(AxisId(8), 2),
+            VectorComponent(AxisId(2), 3),
+            VectorComponent(AxisId(5), 1),
+        )),
+    )
+    limited_model = _model(
+        _profile(procedural_only=True),
+        dot_product_tree_limits=DotProductTreeLimits(max_pair_probes=1),
+    )
+    default_model = _model(_profile(procedural_only=True))
+    terminal = limited_model.terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    accumulation = next(
+        item for item in terminal.decisions
+        if isinstance(item, TerminalOperationPricing)
+        and any(isinstance(alternative, CostedDotProductTree) for alternative in item.alternatives)
+    )
+    assert isinstance(accumulation.candidate_generation[0], DotProductTreeGenerationTruncated)
+    assert not accumulation.candidate_generation_complete
+    assert not terminal.candidate_generation_complete
+    assert limited_model.identity != default_model.identity
+
+    pair_expression = DotProduct(
+        Vector((
+            VectorComponent(AxisId(0), 2),
+            VectorComponent(AxisId(1), 5),
+        )),
+        Vector((
+            VectorComponent(AxisId(1), 1),
+            VectorComponent(AxisId(0), 3),
+        )),
+    )
+    node_limited = _model(
+        _profile(procedural_only=True),
+        sum_limits=SumStrategyLimits(max_candidates=1),
+    ).terminal_evaluation(
+        pair_expression, default_evaluation_planner(pair_expression),
+    )
+    node_accumulation = next(
+        item for item in node_limited.decisions
+        if isinstance(item, TerminalOperationPricing)
+        and any(isinstance(alternative, CostedDotProductTree) for alternative in item.alternatives)
+    )
+    assert isinstance(node_accumulation.candidate_generation[0], DotProductTreeGenerationComplete)
+    assert any(
+        isinstance(item, SumStrategyGenerationTruncated)
+        for item in node_accumulation.candidate_generation
+    )
+    assert not node_accumulation.candidate_generation_complete
+    assert not node_limited.candidate_generation_complete
+
+
+def test_dot_product_node_refusal_preserves_evidence_and_does_not_reprice_products(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_rule_generator = terminal_evaluation_module.generate_arithmetic_strategy_candidates
+
+    def refuse_sum_generation(
+        addends: tuple[SumAddend, ...],
+        profile: ArithmeticFluencyProfile,
+        limits: SumStrategyLimits,
+    ) -> SumStrategyGenerationTruncated:
+        return SumStrategyGenerationTruncated(
+            (), 0, (SumStrategyTruncationReason.ADDEND_LIMIT,),
+        )
+
+    def refuse_only_addition_rules(
+        catalogue: ArithmeticStrategyCatalogue,
+        repertoire: ArithmeticStrategyRepertoire,
+        operation: ArithmeticOperationKind,
+        left: int,
+        right: int,
+        limits: ArithmeticStrategyLimits,
+    ) -> ArithmeticStrategyGenerationComplete | ArithmeticStrategyGenerationTruncated:
+        if operation is ArithmeticOperationKind.ADDITION:
+            return ArithmeticStrategyGenerationComplete((), 0, ())
+        return original_rule_generator(catalogue, repertoire, operation, left, right, limits)
+
+    monkeypatch.setattr(
+        terminal_evaluation_module, "generate_sum_strategies", refuse_sum_generation,
+    )
+    monkeypatch.setattr(
+        terminal_evaluation_module,
+        "generate_arithmetic_strategy_candidates",
+        refuse_only_addition_rules,
+    )
+    expression = DotProduct(
+        Vector((
+            VectorComponent(AxisId(0), 2),
+            VectorComponent(AxisId(1), 3),
+            VectorComponent(AxisId(2), 4),
+        )),
+        Vector((
+            VectorComponent(AxisId(2), 5),
+            VectorComponent(AxisId(0), 3),
+            VectorComponent(AxisId(1), 5),
+        )),
+    )
+    terminal = _model(_profile(procedural_only=True)).terminal_evaluation(
+        expression, default_evaluation_planner(expression),
+    )
+    refusals = tuple(
+        generation
+        for decision in terminal.decisions
+        if isinstance(decision, (TerminalOperationPricing, TerminalPrimitiveFallback))
+        for generation in decision.candidate_generation
+        if isinstance(generation, DotProductNodeProcedureRefusal)
+    )
+    fallbacks = tuple(
+        decision for decision in terminal.decisions
+        if isinstance(decision, TerminalPrimitiveFallback)
+    )
+    fallback_operations = tuple(
+        operation for fallback in fallbacks for operation in fallback.operations
+    )
+    product_pricings = tuple(
+        decision for decision in terminal.decisions
+        if isinstance(decision, TerminalOperationPricing)
+        and decision.kind is PrimitiveKind.MULTIPLICATION
+    )
+
+    assert terminal.value == 2 * 3 + 3 * 5 + 4 * 5
+    assert refusals
+    assert all(
+        refusal.candidate_generation[0].candidates == ()
+        and refusal.candidate_generation[1].candidates == ()
+        for refusal in refusals
+    )
+    assert len(product_pricings) == 3
+    assert len(fallback_operations) == 2
+    assert all(operation.kind is PrimitiveKind.ADDITION for operation in fallback_operations)
+    assert terminal.primitive_operations == fallback_operations
 
 
 def test_user_authored_rule_catalogue_is_composed_but_not_merged_with_rewrite_rules() -> None:
@@ -783,7 +1119,7 @@ def test_repertoire_order_is_canonical_for_model_identity_and_bounded_pricing() 
 
     assert forward_model.repertoire.available_rules == (simple.reference, with_zero.reference)
     assert forward_model.identity == reverse_model.identity
-    assert forward_model.identity.startswith("procedure-aware-terminal-v3|")
+    assert forward_model.identity.startswith("procedure-aware-terminal-v4|")
 
     forward_result = forward_model.terminal_evaluation(
         expression, default_evaluation_planner(expression),

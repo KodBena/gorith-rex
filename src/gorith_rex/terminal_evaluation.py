@@ -38,6 +38,17 @@ from .domain import (
     VectorSum,
     expression_value,
 )
+from .dot_product_strategies import (
+    DotProductAdditionNode,
+    DotProductEvaluationNode,
+    DotProductTerm,
+    DotProductTermLeaf,
+    DotProductTreeCandidate,
+    DotProductTreeGenerationComplete,
+    DotProductTreeGenerationTruncated,
+    DotProductTreeLimits,
+    generate_dot_product_trees,
+)
 from .evaluation import EvaluationPlan
 from .fluency import (
     ArithmeticFactKey,
@@ -80,8 +91,14 @@ from .strategy_costs import (
     ArithmeticStrategyCostBreakdown,
     ArithmeticStrategyCostModel,
     CostedDeclarativeArithmeticStrategy,
+    CostedDotProductNodeProcedure,
+    CostedDotProductTree,
     CostedMultiplicationProcedure,
     CostedProductTree,
+    DotProductNodeProcedurePricing,
+    DotProductNodeProcedureRefusal,
+    DotProductNodeProcedureSelectionEvidence,
+    DotProductTreeSelectionEvidence,
     ProductNodeProcedurePricing,
     ProductNodeProcedureRefusal,
     ProductNodeProcedureSelectionEvidence,
@@ -91,6 +108,7 @@ from .strategy_costs import (
     TerminalStrategyChoiceEvidence,
     WorkingMemoryFootprint,
     price_declarative_arithmetic_strategy,
+    price_dot_product_tree_candidate,
     price_multiplication_procedure_candidate,
     price_product_node_procedure_candidate,
     price_product_tree_candidate,
@@ -114,15 +132,19 @@ TerminalCandidateGeneration: TypeAlias = (
     | MultiplicationGenerationTruncated
     | ProductTreeGenerationComplete
     | ProductTreeGenerationTruncated
+    | DotProductTreeGenerationComplete
+    | DotProductTreeGenerationTruncated
     | ArithmeticStrategyGenerationComplete
     | ArithmeticStrategyGenerationTruncated
     | ProductNodeProcedureRefusal
+    | DotProductNodeProcedureRefusal
 )
 TerminalProcedureAlternative: TypeAlias = (
     CostedSumStrategy
     | CostedMultiplicationProcedure
     | CostedDeclarativeArithmeticStrategy
     | CostedProductTree
+    | CostedDotProductTree
 )
 
 
@@ -166,6 +188,7 @@ class TerminalOperationPricing:
             CostedMultiplicationProcedure,
             CostedDeclarativeArithmeticStrategy,
             CostedProductTree,
+            CostedDotProductTree,
         )) for item in self.alternatives):
             raise TypeError("terminal operation alternatives contain an unsupported procedure")
         if self.selected != self.alternatives[0]:
@@ -185,11 +208,52 @@ class TerminalOperationPricing:
             MultiplicationGenerationTruncated,
             ProductTreeGenerationComplete,
             ProductTreeGenerationTruncated,
+            DotProductTreeGenerationComplete,
+            DotProductTreeGenerationTruncated,
             ArithmeticStrategyGenerationComplete,
             ArithmeticStrategyGenerationTruncated,
             ProductNodeProcedureRefusal,
+            DotProductNodeProcedureRefusal,
         )) for item in self.candidate_generation):
             raise TypeError("terminal candidate-generation evidence contains an unknown result")
+
+        dot_product_alternatives = tuple(
+            item for item in self.alternatives if isinstance(item, CostedDotProductTree)
+        )
+        if dot_product_alternatives:
+            if len(dot_product_alternatives) != len(self.alternatives):
+                raise TypeError("dot-product accumulation pricing cannot mix tree and non-tree alternatives")
+            if self.kind is not PrimitiveKind.ADDITION:
+                raise ValueError("dot-product accumulation trees price an addition operation")
+            if not isinstance(
+                self.candidate_generation[0],
+                (DotProductTreeGenerationComplete, DotProductTreeGenerationTruncated),
+            ):
+                raise ValueError("dot-product terminal pricing must retain its source tree generation first")
+            tree_generation = self.candidate_generation[0]
+            if not tree_generation.candidates:
+                raise ValueError("dot-product terminal pricing requires generated source trees")
+            source_terms = tree_generation.candidates[0].source_terms
+            expected_operands = tuple(term.value for term in source_terms)
+            if self.operands != expected_operands:
+                raise ValueError("dot-product accumulation operands differ from the exact AxisId source terms")
+            if any(
+                candidate.source_terms != source_terms
+                for candidate in tree_generation.candidates
+            ):
+                raise ValueError("dot-product generation candidates disagree on source AxisId/factor identity")
+            generated_candidates = set(tree_generation.candidates)
+            if any(item.candidate not in generated_candidates for item in dot_product_alternatives):
+                raise ValueError("priced dot-product tree is absent from its retained generation result")
+            if len({item.strategy_id for item in dot_product_alternatives}) != len(dot_product_alternatives):
+                raise ValueError("dot-product terminal alternatives contain duplicate tree identities")
+            if any(
+                item.selection_evidence.candidate_count != len(dot_product_alternatives)
+                or item.selection_evidence.candidate_generation_complete
+                is not self.candidate_generation_complete
+                for item in dot_product_alternatives
+            ):
+                raise ValueError("dot-product tree selection evidence differs from terminal generation status")
 
     @property
     def expression_path(self) -> tuple[int, ...]:
@@ -240,9 +304,12 @@ class TerminalPrimitiveFallback:
             MultiplicationGenerationTruncated,
             ProductTreeGenerationComplete,
             ProductTreeGenerationTruncated,
+            DotProductTreeGenerationComplete,
+            DotProductTreeGenerationTruncated,
             ArithmeticStrategyGenerationComplete,
             ArithmeticStrategyGenerationTruncated,
             ProductNodeProcedureRefusal,
+            DotProductNodeProcedureRefusal,
         )) for item in self.candidate_generation):
             raise TypeError("fallback candidate-generation evidence contains an unknown result")
 
@@ -366,6 +433,47 @@ class ProcedureAwareTerminalEvaluation:
         if actual_strategy_costs != expected_strategy_costs:
             raise ValueError("terminal strategy breakdown differs from the selected procedures")
 
+        for dot_pricing in (
+            decision
+            for decision in self.decisions
+            if isinstance(decision, TerminalOperationPricing)
+            and any(isinstance(item, CostedDotProductTree) for item in decision.alternatives)
+        ):
+            tree_generation = dot_pricing.candidate_generation[0]
+            if not isinstance(
+                tree_generation,
+                (DotProductTreeGenerationComplete, DotProductTreeGenerationTruncated),
+            ):
+                raise TypeError("dot-product pricing lost its source tree generation")
+            source_terms = tree_generation.candidates[0].source_terms
+            for term in source_terms:
+                expected_site = OperationSite(dot_pricing.expression_path, term.axis)
+                matching_operations = tuple(
+                    (decision.site, decision.operands, decision.result)
+                    for decision in self.decisions
+                    if isinstance(decision, TerminalOperationPricing)
+                    and decision.kind is PrimitiveKind.MULTIPLICATION
+                    and decision.site == expected_site
+                )
+                matching_fallbacks = tuple(
+                    (operation.site, operation.operands, operation.result)
+                    for decision in self.decisions
+                    if isinstance(decision, TerminalPrimitiveFallback)
+                    for operation in decision.operations
+                    if operation.kind is PrimitiveKind.MULTIPLICATION
+                    and operation.site == expected_site
+                )
+                component_pricing = matching_operations + matching_fallbacks
+                if len(component_pricing) != 1:
+                    raise ValueError(
+                        "each dot-product AxisId component multiplication must be priced exactly once"
+                    )
+                _, operands, result = component_pricing[0]
+                if operands != (term.left_factor, term.right_factor) or result != term.value:
+                    raise ValueError(
+                        "dot-product component pricing differs from its AxisId-paired source factors"
+                    )
+
     @property
     def cost(self) -> Cost:
         return self.breakdown.total
@@ -389,9 +497,10 @@ class ProcedureAwareCostModel:
     exposes no primitive_cost callback, so expression_cost cannot be applied
     accidentally and omit the procedure-aware terminal contribution.
     Unsupported operations and the explicit VectorSum fallback retain the
-    exact legacy primitive-cost path. DotProduct components are priced
-    individually by stable AxisId; aggregate dot-product latency is not
-    projected into primitive fluency.
+    exact legacy primitive-cost path. DotProduct components are priced once
+    by stable AxisId, then bounded accumulation trees price only their internal
+    additions; aggregate dot-product latency is not projected into primitive
+    fluency.
 
     No cost_locality declaration is exposed. Terminal strategy selection and
     tree-wide cost depend on the complete current expression/profile snapshot, so
@@ -409,6 +518,7 @@ class ProcedureAwareCostModel:
     sum_limits: SumStrategyLimits = SumStrategyLimits()
     multiplication_limits: MultiplicationStrategyLimits = MultiplicationStrategyLimits()
     product_tree_limits: ProductTreeLimits = ProductTreeLimits()
+    dot_product_tree_limits: DotProductTreeLimits = DotProductTreeLimits()
 
     def __post_init__(self) -> None:
         if not isinstance(self.profile, ArithmeticFluencyProfile):
@@ -425,6 +535,8 @@ class ProcedureAwareCostModel:
             raise TypeError("procedure-aware costing requires MultiplicationStrategyLimits")
         if not isinstance(self.product_tree_limits, ProductTreeLimits):
             raise TypeError("procedure-aware costing requires ProductTreeLimits")
+        if not isinstance(self.dot_product_tree_limits, DotProductTreeLimits):
+            raise TypeError("procedure-aware costing requires DotProductTreeLimits")
         base_identity = self.base_cost_model.identity
         if not isinstance(base_identity, str) or not base_identity.strip():
             raise ValueError("base CostModel identity must not be empty")
@@ -448,7 +560,7 @@ class ProcedureAwareCostModel:
             for reference in self.repertoire.available_rules
         )
         return "|".join((
-            "procedure-aware-terminal-v3",
+            "procedure-aware-terminal-v4",
             self.base_cost_model.identity,
             self.profile.person_id.value,
             self.profile.profile_id.value,
@@ -460,6 +572,7 @@ class ProcedureAwareCostModel:
             repr(self.sum_limits),
             repr(self.multiplication_limits),
             repr(self.product_tree_limits),
+            repr(self.dot_product_tree_limits),
         ))
 
     def rewrite_cost(self, application: RewriteApplication) -> Cost:
@@ -651,6 +764,7 @@ def _price_sum_operation(
     model: ProcedureAwareCostModel,
     total: _PricingAccumulator,
     site: OperationSite | None = None,
+    additional_generation: tuple[TerminalCandidateGeneration, ...] = (),
 ) -> None:
     operation_site = site if site is not None else OperationSite(path)
     source_scope = _operation_source_scope(operation_site, PrimitiveKind.ADDITION)
@@ -664,8 +778,10 @@ def _price_sum_operation(
     generation: SumStrategyGenerationResult = generate_sum_strategies(
         addends, model.profile, model.sum_limits,
     )
-    generations: list[TerminalCandidateGeneration] = [generation]
+    generations: list[TerminalCandidateGeneration] = list(additional_generation)
+    generations.append(generation)
     declared: tuple[ArithmeticStrategyCandidate, ...] = ()
+    declared_generation: ArithmeticStrategyGenerationComplete | ArithmeticStrategyGenerationTruncated | None = None
     if len(operands) == 2:
         declared_generation = generate_arithmetic_strategy_candidates(
             model.strategy_catalogue,
@@ -680,10 +796,7 @@ def _price_sum_operation(
 
     builtin_candidates = generation.candidates
     candidate_count = len(builtin_candidates) + len(declared)
-    complete = (
-        isinstance(generation, SumStrategyGenerationComplete)
-        and all(isinstance(item, ArithmeticStrategyGenerationComplete) for item in generations[1:])
-    )
+    complete = all(_generation_is_complete(item) for item in generations)
     alternatives: list[TerminalProcedureAlternative] = []
     for strategy in builtin_candidates:
         selection = TerminalStrategyChoiceEvidence(
@@ -710,8 +823,17 @@ def _price_sum_operation(
         key=lambda item: (_alternative_cost(item).amount, _alternative_id(item)),
     ))
     if not ranked:
-        operations = expression_operations(
-            Sum(tuple(IntegerLiteral(value) for value in operands)), path,
+        operations = (
+            (PrimitiveOperation(
+                PrimitiveKind.ADDITION,
+                (operands[0], operands[1]),
+                sum(operands),
+                operation_site,
+            ),)
+            if len(operands) == 2
+            else expression_operations(
+                Sum(tuple(IntegerLiteral(value) for value in operands)), path,
+            )
         )
         _record_fallback(
             path,
@@ -984,87 +1106,318 @@ def _price_product_tree_operation(
     ))
 
 
-def _price_dot_product(
-    expression: DotProduct,
+def _walk_dot_product_nodes(
+    root: DotProductEvaluationNode,
+    tree_path: tuple[int, ...] = (),
+) -> tuple[tuple[tuple[int, ...], DotProductAdditionNode], ...]:
+    if isinstance(root, DotProductTermLeaf):
+        return ()
+    if not isinstance(root, DotProductAdditionNode):
+        raise TypeError("dot-product tree contains an unsupported evaluation node")
+    return (
+        _walk_dot_product_nodes(root.left, tree_path + (0,))
+        + _walk_dot_product_nodes(root.right, tree_path + (1,))
+        + ((tree_path, root),)
+    )
+
+
+def _price_dot_product_tree_operation(
+    terms: tuple[DotProductTerm, ...],
     path: tuple[int, ...],
     model: ProcedureAwareCostModel,
     total: _PricingAccumulator,
 ) -> None:
-    """Price paired primitive work by stable AxisId, never by tuple position."""
-    accumulator: int | None = None
-    for axis, left, right in expression.axis_pairs:
-        if isinstance(expression.left, ShiftedVector) and expression.left.offset != 0:
-            base_value = expression.left.base.value_at(axis)
-            site = OperationSite(path, axis, VectorOperandSide.LEFT)
-            if base_value >= 0 and expression.left.offset >= 0:
-                _price_sum_operation(
-                    path, (base_value, expression.left.offset), model, total, site,
-                )
-            else:
-                operation = PrimitiveOperation(
-                    PrimitiveKind.ADDITION,
-                    (base_value, expression.left.offset),
-                    left,
-                    site,
-                )
-                _record_fallback(
-                    path, TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
-                    (operation,), (), model, total,
-                )
-        if isinstance(expression.right, ShiftedVector) and expression.right.offset != 0:
-            base_value = expression.right.base.value_at(axis)
-            site = OperationSite(path, axis, VectorOperandSide.RIGHT)
-            if base_value >= 0 and expression.right.offset >= 0:
-                _price_sum_operation(
-                    path, (base_value, expression.right.offset), model, total, site,
-                )
-            else:
-                operation = PrimitiveOperation(
-                    PrimitiveKind.ADDITION,
-                    (base_value, expression.right.offset),
-                    right,
-                    site,
-                )
-                _record_fallback(
-                    path, TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
-                    (operation,), (), model, total,
-                )
+    """Price bounded accumulation alternatives after component products are priced once."""
+    generation = generate_dot_product_trees(terms, model.dot_product_tree_limits)
+    candidate_generation: list[TerminalCandidateGeneration] = [generation]
+    priced_candidates: list[
+        tuple[DotProductTreeCandidate, tuple[DotProductNodeProcedurePricing, ...]]
+    ] = []
 
-        product_site = OperationSite(path, axis)
-        if left >= 0 and right >= 0:
-            _price_product_operation(
-                path, left, right, model, total, product_site,
+    for candidate in generation.candidates:
+        node_pricings: list[DotProductNodeProcedurePricing] = []
+        tree_is_priceable = True
+        for tree_path, node in _walk_dot_product_nodes(candidate.root):
+            addends = (
+                SumAddend(
+                    DotProductNodeProcedureSelectionEvidence.addend_identity(
+                        node.left.source_axes,
+                    ),
+                    node.left_operand,
+                ),
+                SumAddend(
+                    DotProductNodeProcedureSelectionEvidence.addend_identity(
+                        node.right.source_axes,
+                    ),
+                    node.right_operand,
+                ),
+            )
+            sum_generation: SumStrategyGenerationResult = generate_sum_strategies(
+                addends, model.profile, model.sum_limits,
+            )
+            declarative_generation = generate_arithmetic_strategy_candidates(
+                model.strategy_catalogue,
+                model.repertoire,
+                ArithmeticOperationKind.ADDITION,
+                node.left_operand,
+                node.right_operand,
+                model.strategy_limits,
+            )
+            node_generations = (sum_generation, declarative_generation)
+            candidate_generation.extend(node_generations)
+            candidate_count = (
+                len(sum_generation.candidates) + len(declarative_generation.candidates)
+            )
+            if candidate_count == 0:
+                candidate_generation.append(DotProductNodeProcedureRefusal(
+                    candidate.strategy_id,
+                    tree_path,
+                    node,
+                    node_generations,
+                ))
+                tree_is_priceable = False
+                break
+
+            node_complete = (
+                isinstance(sum_generation, SumStrategyGenerationComplete)
+                and isinstance(declarative_generation, ArithmeticStrategyGenerationComplete)
+            )
+            alternatives: list[CostedDotProductNodeProcedure] = []
+            for strategy in sum_generation.candidates:
+                evidence = DotProductNodeProcedureSelectionEvidence(
+                    candidate.strategy_id,
+                    tree_path,
+                    node.left.source_axes,
+                    node.right.source_axes,
+                    candidate_count,
+                    strategy.strategy_id,
+                    node_complete,
+                )
+                priced = price_sum_strategy_candidate(
+                    strategy, model.strategy_cost_model, evidence,
+                )
+                alternatives.append(CostedDotProductNodeProcedure(priced, evidence))
+            for declared in declarative_generation.candidates:
+                evidence = DotProductNodeProcedureSelectionEvidence(
+                    candidate.strategy_id,
+                    tree_path,
+                    node.left.source_axes,
+                    node.right.source_axes,
+                    candidate_count,
+                    declared.strategy_id,
+                    node_complete,
+                )
+                priced = price_declarative_arithmetic_strategy(
+                    declared, model.strategy_cost_model, evidence,
+                )
+                alternatives.append(CostedDotProductNodeProcedure(priced, evidence))
+
+            node_pricings.append(DotProductNodeProcedurePricing(
+                candidate.strategy_id,
+                tree_path,
+                node,
+                tuple(sorted(
+                    alternatives,
+                    key=lambda item: (item.breakdown.total.amount, item.strategy_id),
+                )),
+                node_generations,
+            ))
+
+        if tree_is_priceable:
+            priced_candidates.append((candidate, tuple(node_pricings)))
+
+    overall_complete = (
+        isinstance(generation, DotProductTreeGenerationComplete)
+        and all(_generation_is_complete(item) for item in candidate_generation[1:])
+    )
+    ranked_candidates: list[CostedDotProductTree] = []
+    for candidate, node_pricings in priced_candidates:
+        selection = DotProductTreeSelectionEvidence(
+            len(priced_candidates),
+            candidate.strategy_id,
+            overall_complete,
+        )
+        ranked_candidates.append(price_dot_product_tree_candidate(
+            candidate,
+            node_pricings,
+            model.strategy_cost_model,
+            selection,
+        ))
+
+    ranked = tuple(sorted(
+        ranked_candidates,
+        key=lambda item: (item.breakdown.total.amount, item.strategy_id),
+    ))
+    if not ranked:
+        _price_dot_product_sequential_additions(
+            terms, path, model, total, tuple(candidate_generation),
+        )
+        return
+
+    total.add_strategy(ranked[0].breakdown)
+    total.decisions.append(TerminalOperationPricing(
+        OperationSite(path),
+        PrimitiveKind.ADDITION,
+        tuple(term.value for term in terms),
+        sum(term.value for term in terms),
+        ranked,
+        ranked[0],
+        tuple(candidate_generation),
+    ))
+
+
+def _price_dot_product_sequential_additions(
+    terms: tuple[DotProductTerm, ...],
+    path: tuple[int, ...],
+    model: ProcedureAwareCostModel,
+    total: _PricingAccumulator,
+    generation_evidence: tuple[TerminalCandidateGeneration, ...],
+) -> None:
+    """Explicit left-fold fallback; component products have already been priced."""
+    accumulator = terms[0].value
+    for index, term in enumerate(terms[1:], start=1):
+        _price_dot_product_addition(
+            path,
+            term.axis,
+            accumulator,
+            term.value,
+            model,
+            total,
+            generation_evidence if index == 1 else (),
+        )
+        accumulator += term.value
+
+
+def _price_dot_product_component(
+    expression: DotProduct,
+    path: tuple[int, ...],
+    axis: AxisId,
+    left: int,
+    right: int,
+    model: ProcedureAwareCostModel,
+    total: _PricingAccumulator,
+) -> None:
+    """Retain the established side-specific shift and AxisId product operation sites."""
+    if isinstance(expression.left, ShiftedVector) and expression.left.offset != 0:
+        base_value = expression.left.base.value_at(axis)
+        site = OperationSite(path, axis, VectorOperandSide.LEFT)
+        if base_value >= 0 and expression.left.offset >= 0:
+            _price_sum_operation(
+                path, (base_value, expression.left.offset), model, total, site,
             )
         else:
             operation = PrimitiveOperation(
-                PrimitiveKind.MULTIPLICATION,
-                (left, right),
-                left * right,
-                product_site,
+                PrimitiveKind.ADDITION,
+                (base_value, expression.left.offset),
+                left,
+                site,
+            )
+            _record_fallback(
+                path, TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
+                (operation,), (), model, total,
+            )
+    if isinstance(expression.right, ShiftedVector) and expression.right.offset != 0:
+        base_value = expression.right.base.value_at(axis)
+        site = OperationSite(path, axis, VectorOperandSide.RIGHT)
+        if base_value >= 0 and expression.right.offset >= 0:
+            _price_sum_operation(
+                path, (base_value, expression.right.offset), model, total, site,
+            )
+        else:
+            operation = PrimitiveOperation(
+                PrimitiveKind.ADDITION,
+                (base_value, expression.right.offset),
+                right,
+                site,
             )
             _record_fallback(
                 path, TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
                 (operation,), (), model, total,
             )
 
+    product_site = OperationSite(path, axis)
+    if left >= 0 and right >= 0:
+        _price_product_operation(path, left, right, model, total, product_site)
+    else:
+        operation = PrimitiveOperation(
+            PrimitiveKind.MULTIPLICATION,
+            (left, right),
+            left * right,
+            product_site,
+        )
+        _record_fallback(
+            path, TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
+            (operation,), (), model, total,
+        )
+
+
+def _price_dot_product_addition(
+    path: tuple[int, ...],
+    axis: AxisId,
+    accumulator: int,
+    product: int,
+    model: ProcedureAwareCostModel,
+    total: _PricingAccumulator,
+    generation_evidence: tuple[TerminalCandidateGeneration, ...] = (),
+) -> None:
+    addition_site = OperationSite(path, axis)
+    if accumulator >= 0 and product >= 0:
+        _price_sum_operation(
+            path,
+            (accumulator, product),
+            model,
+            total,
+            addition_site,
+            generation_evidence,
+        )
+    else:
+        operation = PrimitiveOperation(
+            PrimitiveKind.ADDITION,
+            (accumulator, product),
+            accumulator + product,
+            addition_site,
+        )
+        _record_fallback(
+            path,
+            TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
+            (operation,),
+            generation_evidence,
+            model,
+            total,
+        )
+
+
+def _price_dot_product(
+    expression: DotProduct,
+    path: tuple[int, ...],
+    model: ProcedureAwareCostModel,
+    total: _PricingAccumulator,
+) -> None:
+    """Price component work by authoritative AxisId pairs, then reduce their products."""
+    axis_pairs = expression.axis_pairs
+    use_trees = (
+        len(axis_pairs) >= 2
+        and len(axis_pairs) <= model.dot_product_tree_limits.max_axes
+        and all(left >= 0 and right >= 0 for _, left, right in axis_pairs)
+    )
+    if use_trees:
+        terms = tuple(DotProductTerm(axis, left, right) for axis, left, right in axis_pairs)
+        for term in terms:
+            _price_dot_product_component(
+                expression, path, term.axis, term.left_factor, term.right_factor,
+                model, total,
+            )
+        _price_dot_product_tree_operation(terms, path, model, total)
+        return
+
+    accumulator: int | None = None
+    for axis, left, right in axis_pairs:
+        _price_dot_product_component(expression, path, axis, left, right, model, total)
         product = left * right
         if accumulator is not None:
-            addition_site = OperationSite(path, axis)
-            if accumulator >= 0 and product >= 0:
-                _price_sum_operation(
-                    path, (accumulator, product), model, total, addition_site,
-                )
-            else:
-                operation = PrimitiveOperation(
-                    PrimitiveKind.ADDITION,
-                    (accumulator, product),
-                    accumulator + product,
-                    addition_site,
-                )
-                _record_fallback(
-                    path, TerminalFallbackReason.PROFILE_DOMAIN_UNSUPPORTED,
-                    (operation,), (), model, total,
-                )
+            _price_dot_product_addition(
+                path, axis, accumulator, product, model, total,
+            )
         accumulator = product if accumulator is None else accumulator + product
 
 
@@ -1099,6 +1452,8 @@ def _alternative_id(alternative: TerminalProcedureAlternative) -> str:
         return alternative.candidate.strategy_id
     if isinstance(alternative, CostedProductTree):
         return alternative.strategy_id
+    if isinstance(alternative, CostedDotProductTree):
+        return alternative.strategy_id
     return alternative.strategy_id
 
 
@@ -1110,10 +1465,13 @@ def _product(operands: tuple[int, ...]) -> int:
 
 
 def _generation_is_complete(generation: TerminalCandidateGeneration) -> bool:
+    if isinstance(generation, DotProductNodeProcedureRefusal):
+        return all(_generation_is_complete(item) for item in generation.candidate_generation)
     return isinstance(generation, (
         SumStrategyGenerationComplete,
         MultiplicationGenerationComplete,
         ProductTreeGenerationComplete,
+        DotProductTreeGenerationComplete,
         ArithmeticStrategyGenerationComplete,
     ))
 
