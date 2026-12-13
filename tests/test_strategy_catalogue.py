@@ -554,13 +554,18 @@ def test_subtraction_borrow_guard_enforces_domain_width_and_source_shape() -> No
     assert not _guard_holds(guard, {minuend: 3, subtrahend: 4})
     assert not _guard_holds(guard, {minuend: 100, subtrahend: 1})
 
-    multiplication_rule = _rule()
+    matching_bindings_rule = _subtraction_rule(AlwaysApplicable())
+    multiplication_source = ArithmeticSourcePattern(
+        ArithmeticOperationKind.MULTIPLICATION, minuend, subtrahend,
+    )
     with pytest.raises(ValueError, match="require a subtraction source pattern"):
-        replace(multiplication_rule, guard=guard)
+        replace(matching_bindings_rule, source_pattern=multiplication_source, guard=guard)
 
-    addition_rule = _addition_rule(AlwaysApplicable())
+    addition_source = ArithmeticSourcePattern(
+        ArithmeticOperationKind.ADDITION, minuend, subtrahend,
+    )
     with pytest.raises(ValueError, match="require a subtraction source pattern"):
-        replace(addition_rule, guard=guard)
+        replace(matching_bindings_rule, source_pattern=addition_source, guard=guard)
 
     with pytest.raises(ValueError, match="less than the declared operand width"):
         SubtractionBorrowCountGuard(

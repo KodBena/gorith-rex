@@ -832,10 +832,10 @@ def _guard_holds(
         width_limit = 10 ** guard.max_operand_digits.value
         if left >= width_limit or right >= width_limit:
             return False
-        trace = ColumnAdditionTrace.from_operands(left, right)
+        addition_trace = ColumnAdditionTrace.from_operands(left, right)
         carry_count: int = 0
-        for column in trace.columns:
-            carry_count += column.outgoing_carry
+        for addition_column in addition_trace.columns:
+            carry_count += addition_column.outgoing_carry
         return carry_count == guard.expected_carries
     if isinstance(guard, SubtractionBorrowCountGuard):
         minuend = values[guard.minuend_binding]
@@ -845,10 +845,10 @@ def _guard_holds(
         width_limit = 10 ** guard.max_operand_digits.value
         if minuend >= width_limit or subtrahend >= width_limit:
             return False
-        trace = ColumnSubtractionTrace.from_operands(minuend, subtrahend)
+        subtraction_trace = ColumnSubtractionTrace.from_operands(minuend, subtrahend)
         borrow_count: int = 0
-        for column in trace.columns:
-            borrow_count += column.outgoing_borrow
+        for subtraction_column in subtraction_trace.columns:
+            borrow_count += subtraction_column.outgoing_borrow
         return borrow_count == guard.expected_borrows
     if isinstance(guard, ExactDivisibilityGuard):
         divisor = values[guard.divisor_binding]
