@@ -338,7 +338,7 @@ _DECIMAL_SHIFT_V3_DOCUMENT = """
 format_version = 3
 
 [[rules]]
-id = "user.multiplication.decimal-shift-twenty"
+id = "user.multiplication.decimal-shift-thirty"
 version = 1
 operation = "multiplication"
 left_binding = "factor"
@@ -346,14 +346,14 @@ right_binding = "multiplier"
 guard = { kind = "all_of", guards = [
   { kind = "domain", binding = "multiplier", domain = "non_negative" },
   { kind = "digit_count", binding = "multiplier", expected_digits = 2, max_operand_digits = 2 },
-  { kind = "digit_at_position", binding = "multiplier", position = 1, expected_digit = 2, max_operand_digits = 2 },
+  { kind = "digit_at_position", binding = "multiplier", position = 1, expected_digit = 3, max_operand_digits = 2 },
   { kind = "digit_at_position", binding = "multiplier", position = 0, expected_digit = 0, max_operand_digits = 2 }
 ] }
-procedure = { kind = "decimal_shift", places = 1, operand = { kind = "apply", operator = "multiplication", left = { kind = "binding", name = "factor" }, right = { kind = "constant", value = 2 } } }
+procedure = { kind = "apply", operator = "multiplication", left = { kind = "decimal_shift", places = 1, operand = { kind = "binding", name = "factor" } }, right = { kind = "constant", value = 3 } }
 
 [repertoire]
 available = [
-  { id = "user.multiplication.decimal-shift-twenty", version = 1 },
+  { id = "user.multiplication.decimal-shift-thirty", version = 1 },
 ]
 """
 
@@ -361,29 +361,29 @@ available = [
 def test_format_v3_parses_and_replays_a_bounded_decimal_shift_procedure() -> None:
     document = parse_arithmetic_strategy_toml(_DECIMAL_SHIFT_V3_DOCUMENT)
     rule = document.catalogue.resolve(document.repertoire.available_rules[0])
-    assert isinstance(rule.procedure.result, ArithmeticTemplateDecimalShift)
-    assert rule.procedure.result.places.value == 1
-    assert isinstance(rule.procedure.result.operand, ArithmeticTemplateApply)
-    assert rule.procedure.result.operand.operator is ArithmeticTemplateOperator.MULTIPLICATION
+    assert isinstance(rule.procedure.result, ArithmeticTemplateApply)
+    assert isinstance(rule.procedure.result.left, ArithmeticTemplateDecimalShift)
+    assert rule.procedure.result.left.places.value == 1
+    assert rule.procedure.result.operator is ArithmeticTemplateOperator.MULTIPLICATION
 
     generated = generate_arithmetic_strategy_candidates(
         document.catalogue,
         document.repertoire,
         ArithmeticOperationKind.MULTIPLICATION,
         -7,
-        20,
+        30,
     )
     assert isinstance(generated, ArithmeticStrategyGenerationComplete)
     assert len(generated.candidates) == 1
     witness = generated.candidates[0].witness
-    assert witness.result == witness.replay() == -140
+    assert witness.result == witness.replay() == -210
     assert tuple(operation.kind for operation in witness.operations) == (
-        PrimitiveKind.MULTIPLICATION,
         PrimitiveKind.DECIMAL_SHIFT,
+        PrimitiveKind.MULTIPLICATION,
     )
     assert tuple(operation.operands for operation in witness.operations) == (
-        (-7, 2),
-        (-14, 1),
+        (-7, 1),
+        (-70, 3),
     )
 
     refused = generate_arithmetic_strategy_candidates(
@@ -391,7 +391,7 @@ def test_format_v3_parses_and_replays_a_bounded_decimal_shift_procedure() -> Non
         document.repertoire,
         ArithmeticOperationKind.MULTIPLICATION,
         7,
-        21,
+        31,
     )
     assert isinstance(refused, ArithmeticStrategyGenerationComplete)
     assert refused.candidates == ()

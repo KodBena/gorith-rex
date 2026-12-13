@@ -271,12 +271,12 @@ price the new operation. Concatenation, cache state, and other unsupported
 semantics remain refused.
 
 The v3 parser tests also verify a bounded decimal-shift procedure: for the
-multiplication source `factor × 20`, the template evaluates `factor × 2`
-then shifts left one decimal place. Its multiplier guard requires exactly the
-two-digit value 20; a nearby value such as 21 is refused. The witness retains
-separate multiplication and decimal-shift operations and exactly replays the
-source result. This is a bounded declarative example, not empirical evidence
-of user fluency or a new calibrated coefficient.
+multiplication source `factor × 30`, the template shifts the factor left one
+decimal place and then multiplies by 3. Its multiplier guard requires exactly
+the two-digit value 30; a nearby value such as 31 is refused. The witness
+retains separate decimal-shift and multiplication operations in order and
+exactly replays the source result. This is a bounded declarative example, not
+empirical evidence of user fluency or a new calibrated coefficient.
 
 The parser tests also verify a narrowly guarded, two-digit "make the first
 addend the next ten" compensation rule: (39 + 1) + (28 - 1) = 67. Its
