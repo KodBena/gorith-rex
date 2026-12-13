@@ -119,6 +119,70 @@ class ProductTreeSelectionEvidence:
             raise TypeError("product-tree candidate completeness must be boolean")
 
 
+@dataclass(frozen=True, slots=True)
+class DotProductNodeProcedureSelectionEvidence:
+    """One local sum-strategy choice at an AxisId-preserving accumulation node."""
+
+    dot_product_strategy_id: str
+    tree_path: tuple[int, ...]
+    left_axes: tuple[AxisId, ...]
+    right_axes: tuple[AxisId, ...]
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.dot_product_strategy_id, str) or not self.dot_product_strategy_id.strip():
+            raise ValueError("dot-product node selection requires a tree strategy identity")
+        if not isinstance(self.tree_path, tuple) or any(
+            type(index) is not int or index not in (0, 1) for index in self.tree_path
+        ):
+            raise ValueError("dot-product node path must contain only binary child indices")
+        if (
+            not isinstance(self.left_axes, tuple)
+            or not self.left_axes
+            or any(not isinstance(axis, AxisId) for axis in self.left_axes)
+            or len(set(self.left_axes)) != len(self.left_axes)
+        ):
+            raise ValueError("dot-product node left axes must be a non-empty unique AxisId tuple")
+        if (
+            not isinstance(self.right_axes, tuple)
+            or not self.right_axes
+            or any(not isinstance(axis, AxisId) for axis in self.right_axes)
+            or len(set(self.right_axes)) != len(self.right_axes)
+        ):
+            raise ValueError("dot-product node right axes must be a non-empty unique AxisId tuple")
+        if set(self.left_axes).intersection(self.right_axes):
+            raise ValueError("dot-product node child axes must be disjoint")
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("dot-product node selection requires at least one candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("dot-product node selection requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("dot-product node candidate completeness must be boolean")
+
+    @property
+    def source_axes(self) -> tuple[AxisId, ...]:
+        return self.left_axes + self.right_axes
+
+
+@dataclass(frozen=True, slots=True)
+class DotProductTreeSelectionEvidence:
+    """One tree-level selection over AxisId-preserving accumulation alternatives."""
+
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+
+    def __post_init__(self) -> None:
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("dot-product tree selection requires at least one candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("dot-product tree selection requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("dot-product tree candidate completeness must be boolean")
+
+
 StrategySelectionDetail: TypeAlias = (
     ExpressionOrderSelectionEvidence
     | PairGroupingSelectionEvidence
@@ -597,70 +661,6 @@ class CostedProductTree:
         return self.candidate.strategy_id
 
 
-@dataclass(frozen=True, slots=True)
-class DotProductNodeProcedureSelectionEvidence:
-    """One local sum-strategy choice at an AxisId-preserving accumulation node."""
-
-    dot_product_strategy_id: str
-    tree_path: tuple[int, ...]
-    left_axes: tuple[AxisId, ...]
-    right_axes: tuple[AxisId, ...]
-    candidate_count: int
-    selected_strategy_id: str
-    candidate_generation_complete: bool
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.dot_product_strategy_id, str) or not self.dot_product_strategy_id.strip():
-            raise ValueError("dot-product node selection requires a tree strategy identity")
-        if not isinstance(self.tree_path, tuple) or any(
-            type(index) is not int or index not in (0, 1) for index in self.tree_path
-        ):
-            raise ValueError("dot-product node path must contain only binary child indices")
-        if (
-            not isinstance(self.left_axes, tuple)
-            or not self.left_axes
-            or any(not isinstance(axis, AxisId) for axis in self.left_axes)
-            or len(set(self.left_axes)) != len(self.left_axes)
-        ):
-            raise ValueError("dot-product node left axes must be a non-empty unique AxisId tuple")
-        if (
-            not isinstance(self.right_axes, tuple)
-            or not self.right_axes
-            or any(not isinstance(axis, AxisId) for axis in self.right_axes)
-            or len(set(self.right_axes)) != len(self.right_axes)
-        ):
-            raise ValueError("dot-product node right axes must be a non-empty unique AxisId tuple")
-        if set(self.left_axes).intersection(self.right_axes):
-            raise ValueError("dot-product node child axes must be disjoint")
-        if type(self.candidate_count) is not int or self.candidate_count < 1:
-            raise ValueError("dot-product node selection requires at least one candidate")
-        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
-            raise ValueError("dot-product node selection requires a selected strategy identity")
-        if type(self.candidate_generation_complete) is not bool:
-            raise TypeError("dot-product node candidate completeness must be boolean")
-
-    @property
-    def source_axes(self) -> tuple[AxisId, ...]:
-        return self.left_axes + self.right_axes
-
-
-@dataclass(frozen=True, slots=True)
-class DotProductTreeSelectionEvidence:
-    """One tree-level selection over AxisId-preserving accumulation alternatives."""
-
-    candidate_count: int
-    selected_strategy_id: str
-    candidate_generation_complete: bool
-
-    def __post_init__(self) -> None:
-        if type(self.candidate_count) is not int or self.candidate_count < 1:
-            raise ValueError("dot-product tree selection requires at least one candidate")
-        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
-            raise ValueError("dot-product tree selection requires a selected strategy identity")
-        if type(self.candidate_generation_complete) is not bool:
-            raise TypeError("dot-product tree candidate completeness must be boolean")
-
-
 DotProductNodeProcedureCandidate: TypeAlias = (
     CostedSumStrategy | CostedDeclarativeArithmeticStrategy
 )
@@ -873,10 +873,11 @@ def _dot_product_node_candidate_evidence(
         strategy = candidate.candidate.strategy
         if not isinstance(strategy, SumStrategyPlan) or len(strategy.source_addends) != 2:
             raise TypeError("dot-product node requires a binary SumStrategyPlan")
+        left_addend, right_addend = strategy.source_addends
         return (
-            tuple(addend.value for addend in strategy.source_addends),  # type: ignore[return-value]
+            (left_addend.value, right_addend.value),
             strategy.result,
-            tuple(addend.identity for addend in strategy.source_addends),  # type: ignore[return-value]
+            (left_addend.identity, right_addend.identity),
         )
     witness = candidate.candidate.candidate.witness
     if len(witness.bindings) != 2:
