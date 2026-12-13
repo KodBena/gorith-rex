@@ -423,7 +423,12 @@ def test_terminal_product_trees_price_each_internal_node_at_its_actual_operands(
         (ProductFactorIdentity((0, 0)), ProductFactorIdentity((0, 1)), ProductFactorIdentity((1,))),
     )
     assert all(
-        alternative.operands == (node.node.left_operand, node.node.right_operand)
+        ArithmeticFactKey.of(ArithmeticFactKind.MULTIPLICATION, *alternative.operands)
+        == ArithmeticFactKey.of(
+            ArithmeticFactKind.MULTIPLICATION,
+            node.node.left_operand,
+            node.node.right_operand,
+        )
         and alternative.result == node.node.value
         for node in original.node_pricings
         for alternative in node.alternatives
