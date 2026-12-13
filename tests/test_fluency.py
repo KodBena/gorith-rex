@@ -313,7 +313,7 @@ def test_column_subtraction_transition_rejects_invalid_or_tampered_state() -> No
         ColumnSubtractionColumn(0, 0, 1, 0, -1, 9, 0)
 
     trace = ColumnSubtractionTrace.from_operands(89, 11)
-    inconsistent_first = ColumnSubtractionColumn(0, 9, 1, 0, 8, 8, 0)
+    inconsistent_first = ColumnSubtractionColumn(0, 8, 1, 0, 7, 7, 0)
     with pytest.raises(ValueError, match="exact operands"):
         ColumnSubtractionTrace(89, 11, (inconsistent_first, *trace.columns[1:]))
     with pytest.raises(ValueError, match="exact operands"):
