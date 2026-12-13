@@ -64,7 +64,9 @@ from gorith_rex import (
     LatencyInterval,
     MeasuredFactFluency,
     MultiPairRegroupingWitness,
+    MultiplicationGenerationTruncated,
     MultiplicationStrategyLimits,
+    MultiplicationTruncationReason,
     ProductFactorIdentity,
     ProductOriginalOrderEvaluation,
     ProductPairRegroupingWitness,
@@ -913,6 +915,15 @@ def test_dot_product_node_refusal_preserves_evidence_and_does_not_reprice_produc
 ) -> None:
     original_rule_generator = terminal_evaluation_module.generate_arithmetic_strategy_candidates
 
+    def refuse_component_multiplication(
+        target: ArithmeticFactKey,
+        profile: ArithmeticFluencyProfile,
+        limits: MultiplicationStrategyLimits,
+    ) -> MultiplicationGenerationTruncated:
+        return MultiplicationGenerationTruncated(
+            (), (MultiplicationTruncationReason.CANDIDATE_LIMIT,),
+        )
+
     def refuse_sum_generation(
         addends: tuple[SumAddend, ...],
         profile: ArithmeticFluencyProfile,
@@ -936,6 +947,11 @@ def test_dot_product_node_refusal_preserves_evidence_and_does_not_reprice_produc
 
     monkeypatch.setattr(
         terminal_evaluation_module, "generate_sum_strategies", refuse_sum_generation,
+    )
+    monkeypatch.setattr(
+        terminal_evaluation_module,
+        "generate_multiplication_procedures",
+        refuse_component_multiplication,
     )
     monkeypatch.setattr(
         terminal_evaluation_module,
@@ -971,10 +987,13 @@ def test_dot_product_node_refusal_preserves_evidence_and_does_not_reprice_produc
     fallback_operations = tuple(
         operation for fallback in fallbacks for operation in fallback.operations
     )
-    product_pricings = tuple(
-        decision for decision in terminal.decisions
-        if isinstance(decision, TerminalOperationPricing)
-        and decision.kind is PrimitiveKind.MULTIPLICATION
+    product_fallbacks = tuple(
+        operation for operation in fallback_operations
+        if operation.kind is PrimitiveKind.MULTIPLICATION
+    )
+    addition_fallbacks = tuple(
+        operation for operation in fallback_operations
+        if operation.kind is PrimitiveKind.ADDITION
     )
 
     assert terminal.value == 2 * 3 + 3 * 5 + 4 * 5
@@ -984,9 +1003,23 @@ def test_dot_product_node_refusal_preserves_evidence_and_does_not_reprice_produc
         and refusal.candidate_generation[1].candidates == ()
         for refusal in refusals
     )
-    assert len(product_pricings) == 3
-    assert len(fallback_operations) == 2
-    assert all(operation.kind is PrimitiveKind.ADDITION for operation in fallback_operations)
+    assert tuple(
+        (operation.site.axis_id, operation.operands, operation.result)
+        for operation in product_fallbacks
+    ) == (
+        (AxisId(0), (2, 3), 6),
+        (AxisId(1), (3, 5), 15),
+        (AxisId(2), (4, 5), 20),
+    )
+    assert tuple(
+        (operation.site.axis_id, operation.operands, operation.result)
+        for operation in addition_fallbacks
+    ) == (
+        (AxisId(1), (6, 15), 21),
+        (AxisId(2), (21, 20), 41),
+    )
+    assert len(product_fallbacks) == 3
+    assert len(addition_fallbacks) == 2
     assert terminal.primitive_operations == fallback_operations
 
 

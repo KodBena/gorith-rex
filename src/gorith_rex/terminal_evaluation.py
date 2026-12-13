@@ -914,7 +914,7 @@ def _price_product_operation(
     ))
     if not ranked:
         operation = PrimitiveOperation(
-            PrimitiveKind.MULTIPLICATION, (left, right), left * right, OperationSite(path),
+            PrimitiveKind.MULTIPLICATION, (left, right), left * right, operation_site,
         )
         _record_fallback(
             path,
@@ -1164,7 +1164,6 @@ def _price_dot_product_tree_operation(
                 model.strategy_limits,
             )
             node_generations = (sum_generation, declarative_generation)
-            candidate_generation.extend(node_generations)
             candidate_count = (
                 len(sum_generation.candidates) + len(declarative_generation.candidates)
             )
@@ -1178,6 +1177,7 @@ def _price_dot_product_tree_operation(
                 tree_is_priceable = False
                 break
 
+            candidate_generation.extend(node_generations)
             node_complete = (
                 isinstance(sum_generation, SumStrategyGenerationComplete)
                 and isinstance(declarative_generation, ArithmeticStrategyGenerationComplete)
