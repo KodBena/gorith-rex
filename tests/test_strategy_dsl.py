@@ -18,6 +18,8 @@ from gorith_rex import (
     OperandDomainGuard,
     OperandParityGuard,
     SubtractionBorrowCountGuard,
+    SignedSubtractionBranch,
+    SignedSubtractionBranchGuard,
     generate_arithmetic_strategy_candidates,
     parse_arithmetic_strategy_toml,
 )
@@ -121,7 +123,7 @@ def test_toml_parser_rejects_malformed_or_unsupported_documents() -> None:
     with pytest.raises(ArithmeticStrategyDslError, match="invalid or over-nested strategy TOML"):
         parse_arithmetic_strategy_toml("format_version = [")
     with pytest.raises(ArithmeticStrategyDslError, match="unsupported strategy document format version"):
-        parse_arithmetic_strategy_toml(_DOCUMENT.replace("format_version = 1", "format_version = 2"))
+        parse_arithmetic_strategy_toml(_DOCUMENT.replace("format_version = 1", "format_version = 3"))
     with pytest.raises(ArithmeticStrategyDslError, match="unsupported fields"):
         parse_arithmetic_strategy_toml(_DOCUMENT.replace(
             "format_version = 1", 'format_version = 1\nexecute = "not-allowed"',
@@ -247,3 +249,82 @@ def test_bounded_compensation_rule_replays_each_adjustment_operation() -> None:
     )
     assert isinstance(refused_wrong_place, ArithmeticStrategyGenerationComplete)
     assert refused_wrong_place.candidates == ()
+
+
+
+_SIGNED_SUBTRACTION_V2_DOCUMENT = """
+format_version = 2
+
+[[rules]]
+id = "user.subtraction.signed-add-magnitudes"
+version = 1
+operation = "subtraction"
+left_binding = "minuend"
+right_binding = "subtrahend"
+guard = { kind = "signed_subtraction_branch", minuend_binding = "minuend", subtrahend_binding = "subtrahend", expected_branch = "magnitude_addition", max_operand_digits = 2 }
+procedure = { kind = "apply", operator = "subtraction", left = { kind = "binding", name = "minuend" }, right = { kind = "binding", name = "subtrahend" } }
+
+[[rules]]
+id = "user.subtraction.signed-subtract-magnitudes"
+version = 1
+operation = "subtraction"
+left_binding = "minuend"
+right_binding = "subtrahend"
+guard = { kind = "signed_subtraction_branch", minuend_binding = "minuend", subtrahend_binding = "subtrahend", expected_branch = "magnitude_difference", max_operand_digits = 2 }
+procedure = { kind = "apply", operator = "subtraction", left = { kind = "binding", name = "minuend" }, right = { kind = "binding", name = "subtrahend" } }
+
+[repertoire]
+available = [
+  { id = "user.subtraction.signed-add-magnitudes", version = 1 },
+  { id = "user.subtraction.signed-subtract-magnitudes", version = 1 },
+]
+"""
+
+
+def test_format_v2_parses_and_elaborates_signed_subtraction_branches() -> None:
+    document = parse_arithmetic_strategy_toml(_SIGNED_SUBTRACTION_V2_DOCUMENT)
+    addition_rule = document.catalogue.resolve(document.repertoire.available_rules[0])
+    difference_rule = document.catalogue.resolve(document.repertoire.available_rules[1])
+    assert isinstance(addition_rule.guard, SignedSubtractionBranchGuard)
+    assert addition_rule.guard.expected_branch is SignedSubtractionBranch.MAGNITUDE_ADDITION
+    assert isinstance(difference_rule.guard, SignedSubtractionBranchGuard)
+    assert difference_rule.guard.expected_branch is SignedSubtractionBranch.MAGNITUDE_DIFFERENCE
+
+    addition = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.SUBTRACTION,
+        -37,
+        58,
+    )
+    assert isinstance(addition, ArithmeticStrategyGenerationComplete)
+    assert len(addition.candidates) == 1
+    assert addition.candidates[0].witness.replay() == -95
+
+    opposite_order = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.SUBTRACTION,
+        37,
+        -58,
+    )
+    assert isinstance(opposite_order, ArithmeticStrategyGenerationComplete)
+    assert len(opposite_order.candidates) == 1
+    assert opposite_order.candidates[0].witness.replay() == 95
+
+    difference = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.SUBTRACTION,
+        37,
+        58,
+    )
+    assert isinstance(difference, ArithmeticStrategyGenerationComplete)
+    assert len(difference.candidates) == 1
+    assert difference.candidates[0].witness.replay() == -21
+
+
+def test_format_v1_refuses_signed_subtraction_branch_guard() -> None:
+    v1_document = _SIGNED_SUBTRACTION_V2_DOCUMENT.replace("format_version = 2", "format_version = 1")
+    with pytest.raises(ArithmeticStrategyDslError, match="requires format_version 2"):
+        parse_arithmetic_strategy_toml(v1_document)

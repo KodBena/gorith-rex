@@ -38,6 +38,8 @@ from .strategy_catalogue import (
     OperandParityGuard,
     ArithmeticParity,
     SubtractionBorrowCountGuard,
+    SignedSubtractionBranch,
+    SignedSubtractionBranchGuard,
 )
 
 
@@ -90,7 +92,7 @@ class _ParseBudget:
 def parse_arithmetic_strategy_toml(
     source: str | bytes,
 ) -> ArithmeticStrategyDocument:
-    """Parse UTF-8 TOML version 1 into closed, validated strategy types.
+    """Parse UTF-8 TOML versions 1 and 2 into closed, validated strategy types.
 
     Bounds: 64 KiB source, 256 rules/repertoire entries, 4096 combined guard
     and template nodes, 16 guard levels, and 32 procedure-template levels.
@@ -135,7 +137,7 @@ def _elaborate_document(value: object) -> ArithmeticStrategyDocument:
         "document",
     )
     version = _read_integer(root, "format_version", "document", 1, _MAX_VERSION)
-    if version != 1:
+    if version not in (1, 2):
         raise ArithmeticStrategyDslError("unsupported strategy document format version")
 
     rule_values = _as_array(root["rules"], "document.rules")
@@ -145,7 +147,7 @@ def _elaborate_document(value: object) -> ArithmeticStrategyDocument:
         )
     budget = _ParseBudget()
     rules = tuple(
-        _parse_rule(rule_value, index, budget)
+        _parse_rule(rule_value, index, budget, version)
         for index, rule_value in enumerate(rule_values)
     )
     catalogue = ArithmeticStrategyCatalogue(rules)
@@ -168,7 +170,12 @@ def _elaborate_document(value: object) -> ArithmeticStrategyDocument:
     return ArithmeticStrategyDocument(catalogue, repertoire)
 
 
-def _parse_rule(value: object, index: int, budget: _ParseBudget) -> ArithmeticStrategyRule:
+def _parse_rule(
+    value: object,
+    index: int,
+    budget: _ParseBudget,
+    format_version: int,
+) -> ArithmeticStrategyRule:
     context = f"document.rules[{index}]"
     table = _as_table(value, context)
     _require_exact_keys(
@@ -197,7 +204,9 @@ def _parse_rule(value: object, index: int, budget: _ParseBudget) -> ArithmeticSt
     source_pattern = ArithmeticSourcePattern(
         operation, left_binding, right_binding,
     )
-    guard = _parse_guard(table["guard"], budget, 1, f"{context}.guard")
+    guard = _parse_guard(
+        table["guard"], budget, 1, f"{context}.guard", format_version,
+    )
     procedure_node = _parse_procedure_node(
         table["procedure"], budget, 1, f"{context}.procedure",
     )
@@ -236,6 +245,7 @@ def _parse_guard(
     budget: _ParseBudget,
     depth: int,
     context: str,
+    format_version: int,
 ) -> ArithmeticStrategyGuard:
     budget.consume(depth, _MAX_GUARD_DEPTH, context)
     table = _as_table(value, context)
@@ -327,6 +337,34 @@ def _parse_guard(
                 _read_integer(table, "max_operand_digits", context, 1, 64),
             ),
         )
+    if kind == "signed_subtraction_branch":
+        if format_version < 2:
+            raise ArithmeticStrategyDslError(
+                f"{context}.kind 'signed_subtraction_branch' requires format_version 2"
+            )
+        _require_exact_keys(
+            table,
+            (
+                "kind", "minuend_binding", "subtrahend_binding",
+                "expected_branch", "max_operand_digits",
+            ),
+            context,
+        )
+        branch_value = _read_string(table, "expected_branch", context, 32)
+        try:
+            expected_branch = SignedSubtractionBranch(branch_value)
+        except ValueError as exc:
+            raise ArithmeticStrategyDslError(
+                f"{context}.expected_branch is unsupported"
+            ) from exc
+        return SignedSubtractionBranchGuard(
+            _parse_binding(table["minuend_binding"], f"{context}.minuend_binding"),
+            _parse_binding(table["subtrahend_binding"], f"{context}.subtrahend_binding"),
+            expected_branch,
+            ArithmeticDigitWidth(
+                _read_integer(table, "max_operand_digits", context, 1, 64),
+            ),
+        )
     if kind == "exact_divisibility":
         _require_exact_keys(
             table,
@@ -341,7 +379,9 @@ def _parse_guard(
         _require_exact_keys(table, ("kind", "guards"), context)
         guards = _as_array(table["guards"], f"{context}.guards")
         return AllOfArithmeticGuards(tuple(
-            _parse_guard(item, budget, depth + 1, f"{context}.guards[{index}]")
+            _parse_guard(
+                item, budget, depth + 1, f"{context}.guards[{index}]", format_version,
+            )
             for index, item in enumerate(guards)
         ))
     raise ArithmeticStrategyDslError(f"{context}.kind '{kind}' is unsupported")
