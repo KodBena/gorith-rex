@@ -1,10 +1,10 @@
 # Arithmetic strategy corpus-to-semantics audit
 
-Status: initial Stage 2 audit of the vocabulary submitted with gorith-rex#20.
-The status classifies proposals against Rex's executable contracts at the
-Stage 2 base and the typed feature-guard slice on this branch. It does not claim
-that every proposal is implemented, empirically calibrated, or expressible by
-the same DSL construct.
+Status: Stage 2 corpus-to-semantics audit of the vocabulary submitted with
+gorith-rex#20, maintained against the active Stage 2 implementation branch.
+It classifies each proposal by exact source/domain semantics and evidence. It
+does not claim that every proposal is implemented, empirically calibrated, or
+expressible by the same DSL construct.
 
 Status vocabulary: **Supported** means existing/new typed semantics exactly
 represent and replay the proposal; **Unsupported** means a required source
@@ -44,6 +44,7 @@ semantic or cognitive distinction remains unspecified.
 | Factor migration | Multi-factor source expression | Exact divisibility, sign and zero rules | ExactQuotient covers one operation only; no factor-identity witness/tree | No cost evidence | No factor-tree bound | Unsupported |
 | Signed-digit methods | Multi-digit signed representation and state | Radix, digit range, sign and normalization required | No signed-digit representation, transition algebra, or canonical replay | No calibrated evidence | No width/state bound | Unsupported |
 | Carry elimination (including carry-save methods) | Multi-operand digit columns and carry state | Radix, source arity, column state, normalization policy, and final output semantics must be explicit | No carry-elimination primitive, carry-save transducer, or replayable state-transition witness | No measured carry-elimination execution cost; transition count is insufficient | No column, operand-count, or state bound | Unsupported |
+| Dot-product accumulation trees | Ordered `DotProduct` axes, each with a paired left/right factor and scalar product | At least two axes; every paired factor non-negative; axis count within `DotProductTreeLimits.max_axes`; source pairing comes only from `DotProduct.axis_pairs` | `DotProductTerm` retains AxisId and both factors; exact baseline and bounded single-pair regrouping trees replay the same scalar sum; each internal addition node retains child values and AxisId-set provenance. All component multiplications are priced once at their original AxisId site. | Existing binary addition/product procedure alternatives, tree-level selection/reorganization, and tree-local working memory; no dot-product composite latency is assigned to primitive facts | Pair probes, candidate count, axis count, and total node-pricing probes are explicit and included in terminal model identity; no exhaustive binary-tree/permutation search | Supported for this bounded non-negative subset; signed and over-bound inputs retain sequential evaluation |
 
 ## Consequences for Stage 2
 
@@ -72,8 +73,9 @@ domains and transitions; then add positional shift and width-safe concatenation
 primitives. Add explicit cache state before
 admitting sparse-cache reuse. A working-memory DSL feature should be defined
 against source-identified evaluation trees, without conflating the existing
-candidate-local WorkingMemoryFootprint with plan-wide liveness. Add a bounded
-parser/elaborator only after those semantic constructors are verified. The source-identified sum-tree extension now includes same-place-value pair
+candidate-local WorkingMemoryFootprint with plan-wide liveness. Extend the bounded parser/elaborator only after any additional semantic
+constructors are verified; the current version-1 parser is limited to the
+closed algebra already supported. The source-identified sum-tree extension now includes same-place-value pair
 recognition for two operands that are each exactly one nonzero digit at the same
 non-units decimal place, plus bounded combinations of multiple disjoint
 recognized pairs. Both preserve source identities and exact intermediate
@@ -91,7 +93,13 @@ reorganization, and an evaluation-order-aware working-memory footprint are
 priced once per candidate tree. The total node-pricing budget is explicit and
 is part of model identity; truncation and unpriceable-node evidence are
 preserved in terminal evidence. AxisId-preserving dot-product accumulation
-alternatives remain outstanding.
+is now integrated at the actual terminal-evaluation boundary for the bounded
+non-negative subset in the table: component factors remain paired by
+`AxisId`, component multiplication is priced exactly once, each internal
+addition is locally priced, and tree generation/pricing evidence is retained.
+The generator explores only a source-order baseline and bounded single-pair
+regroupings; it does not claim exhaustive association or permutation coverage.
+Signed and over-axis-bound inputs retain sequential accumulation.
 
 The bounded version-1 TOML elaborator now serializes only the supported
 closed algebra. It is not a semantic escape hatch: shifts, concatenation,
@@ -109,19 +117,35 @@ No provisional relative-cost coefficient is changed by this audit.
 
 ### AxisId-preserving dot-product accumulation trees
 
-For a dot product with at least two non-negative paired component products
-within the configured axis bound, terminal evaluation now prices each
-component multiplication at its original `OperationSite(path, AxisId)`.
-It then generates a bounded accumulation tree over immutable terms
-`(AxisId, left factor, right factor)`. Regrouping changes only the scalar
-addition order: it never changes the pairing between left and right vector
-components, and it never infers axis identity from vector storage position.
+The production terminal evaluator integrates this family at the
+`ProcedureAwareCostModel.terminal_evaluation` boundary. For a dot product with
+at least two non-negative paired component products within the configured axis
+bound, it obtains the source terms only from `DotProduct.axis_pairs` and
+retains each `(AxisId, left factor, right factor)` in a `DotProductTerm`.
+It prices every component multiplication exactly once at
+`OperationSite(path, AxisId)`; the existing left/right shifted-vector
+adjustments remain separate operations at their original side-specific sites.
 
-Each internal addition node is priced through the existing sum-strategy and
-declarative-addition generators, with local AxisId-set provenance and its own
-selection evidence. The enclosing tree has a separate selection event,
-reorganization charge, and working-memory charge. Pair, candidate, axis-count,
-and total node-pricing budgets are explicit and form part of terminal model
-identity. Candidate truncation and unpriceable-node refusal evidence are
-preserved. Signed or over-bound dot products continue through the existing
-sequential path. No new cognitive cost coefficient is introduced.
+The generator currently explores a bounded source-order baseline and
+single-pair regroupings. It does not enumerate every binary association or
+permutation. Every internal addition node is priced using both the existing
+sum-strategy and declarative-addition generators at its actual child values.
+Node-local AxisId-set provenance and selection evidence, generation results,
+tree-level selection/reorganization, and tree-local working-memory cost are
+retained in `CostedDotProductTree` alternatives. The terminal boundary resolves
+the recorded expression path and validates the retained terms against that
+source `DotProduct.axis_pairs`; it also checks that alternatives belong to the
+retained generation and that each component multiplication has exactly one
+matching terminal pricing/fallback at its original AxisId site.
+
+Pair-probe, candidate, axis-count, and total node-pricing limits are explicit
+in `DotProductTreeLimits` and part of the versioned
+`procedure-aware-terminal-v4` model identity. Truncation makes terminal
+candidate completeness false. A node with no addition candidate produces typed
+`DotProductNodeProcedureRefusal` evidence; an unpriceable tree is excluded,
+and if no tree remains, sequential addition fallback runs over the already
+priced component products without pricing them again. Signed products and
+over-bound axis counts retain the prior sequential path. The real terminal
+boundary tests exercise axis alignment, intermediate-value-dependent costs,
+side-specific shifts, pair-probe and node-pricing truncation, refusal, and
+exact product pricing. No new cognitive cost coefficient is introduced.

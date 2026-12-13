@@ -1,6 +1,6 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: Stages 0 and 1 complete and merged; Stage 2 in progress (typed digit-feature guards and corpus audit); parser and reduction-tree expansion remain outstanding; Stages 3–6 not started  
+Status: Stages 0 and 1 complete and merged; Stage 2 in progress. The typed digit/borrow features, bounded v1 parser, bounded sum/product trees, and bounded AxisId-preserving dot-product terminal integration are implemented on the active Stage 2 branch. Further corpus semantics remain outstanding. Stages 3–6 are blocked/not started.
 Programme tracker: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
 Next implementation stage: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22)  
 Completed implementation: [gorith-rex PR #21](https://github.com/KodBena/gorith-rex/pull/21), merged to `main` at `263ce38572a24e8c7ea0022bbc62d36171748a95`  
@@ -284,10 +284,10 @@ combinations of recognized pairs, not arbitrary source-term permutations.
 
 Proceed in this order:
 
-1. **Corpus-to-semantics coverage audit.** For every proposed arithmetic technique, identify source shape/arity, operand domain, total guard, executable primitive or stateful transition, exact replay witness, cost evidence, and resource bound. Mark proposals supported, unsupported, or ambiguous. In particular, shifts, width-safe concatenation, digit-position/carry predicates, and multi-step digit procedures are not represented merely because the current AST expresses ordinary arithmetic.
+1. **Corpus-to-semantics coverage audit.** For every proposed arithmetic technique, identify source shape/arity, operand domain, total guard, executable primitive or stateful transition, exact replay witness, cost evidence, and resource bound. Mark proposals supported, unsupported, or ambiguous. Digit position and outgoing carry/borrow counts now have bounded typed guard/trace support as admission features; they do not establish that a person uses those procedures or supply calibrated procedure costs. Shifts, width-safe concatenation, and multi-step digit procedures remain unsupported until their own semantic contracts exist.
 2. **Types and executable semantics.** Extend the closed algebra only for a selected, independently verified subset: source-pattern shapes, primitive domains, guards/features, procedure steps or digit-transducer states, and witness/replay contracts. Width/range restrictions must be enforceable preconditions. Carry/borrow procedures require typed state transitions and replayable traces, not heuristic transition counts. Add exhaustive small-domain and boundary tests for each new primitive before adding syntax.
 3. **Bounded parser/elaborator.** Only after the closed typed algebra can express the selected subset, translate a bounded syntax into those types. Reject unsupported constructs, invalid domains, malformed inputs, and over-budget inputs at the boundary. Do not evaluate host-language expressions or build an unrestricted expression parser.
-4. **Bounded reduction-tree expansion.** Extend source-identified sum trees (disjoint multiple-pair grouping, compensation, and place-value groups), then source-identified product trees, then dot-product accumulation alternatives. Price each internal node from its actual intermediate operands. Preserve each source addend/factor identity; for dot products, preserve AxisId-to-factor pairing. Additional n-ary operations need their own source-identity, domain, and replay contract first.
+4. **Bounded reduction-tree expansion.** Source-identified sum trees now include bounded single/multi-pair and same-place-value groupings, plus one two-digit make-next-ten declarative instance; general compensation trees remain outstanding. Source-identified product trees are integrated into terminal evaluation. AxisId-preserving dot-product accumulation trees are also integrated for the bounded non-negative subset documented below. Every internal node is priced from its actual intermediate operands, source identities are preserved, and all candidate bounds/completeness remain visible. These generators are deliberately not exhaustive over all associations or permutations.
 
 Do not enumerate all permutations by default. Candidate/probe budgets and ordering are semantic inputs: model identity, candidate admission, completeness, and truncation must agree. Deterministic truncation must remain visible downstream; no result from an incomplete search may be represented as globally cheapest.
 
@@ -354,24 +354,40 @@ Before admitting plan-wide or history-sensitive costs, define their dependencies
 
 ## Definition of done
 
-The first task is complete when the Stage 0 DSL boundary is typed and documented, and Stage 1 integrates validated operation alternatives and n-term evaluation trees into terminal-expression costing without double counting or breaking search soundness. The subsequent DSL parser/rule corpus, measurement projection, SPA, statistical fitting, and non-local search stages remain sequenced obligations under gorith-rex#10 and gorith#16.
+Stages 0 and 1 are complete. Stage 2 is complete only when the acceptance criteria in [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22) are met across the selected corpus subset; an individual semantic or tree-integration slice does not close the stage. The parser and current sum/product/dot-product integrations are implemented, but unsupported and ambiguous corpus families remain. Stages 3–6 stay blocked until Stage 2 is complete and are separately sequenced under gorith-rex#10 and gorith#16.
 
 
 ### AxisId-preserving dot-product accumulation trees
 
-For a dot product with at least two non-negative paired component products
-within the configured axis bound, terminal evaluation now prices each
-component multiplication at its original `OperationSite(path, AxisId)`.
-It then generates a bounded accumulation tree over immutable terms
-`(AxisId, left factor, right factor)`. Regrouping changes only the scalar
-addition order: it never changes the pairing between left and right vector
-components, and it never infers axis identity from vector storage position.
+The production terminal evaluator integrates this family at the
+`ProcedureAwareCostModel.terminal_evaluation` boundary. For a dot product with
+at least two non-negative paired component products within the configured axis
+bound, it obtains the source terms only from `DotProduct.axis_pairs` and
+retains each `(AxisId, left factor, right factor)` in a `DotProductTerm`.
+It prices every component multiplication exactly once at
+`OperationSite(path, AxisId)`; the existing left/right shifted-vector
+adjustments remain separate operations at their original side-specific sites.
 
-Each internal addition node is priced through the existing sum-strategy and
-declarative-addition generators, with local AxisId-set provenance and its own
-selection evidence. The enclosing tree has a separate selection event,
-reorganization charge, and working-memory charge. Pair, candidate, axis-count,
-and total node-pricing budgets are explicit and form part of terminal model
-identity. Candidate truncation and unpriceable-node refusal evidence are
-preserved. Signed or over-bound dot products continue through the existing
-sequential path. No new cognitive cost coefficient is introduced.
+The generator currently explores a bounded source-order baseline and
+single-pair regroupings. It does not enumerate every binary association or
+permutation. Every internal addition node is priced using both the existing
+sum-strategy and declarative-addition generators at its actual child values.
+Node-local AxisId-set provenance and selection evidence, generation results,
+tree-level selection/reorganization, and tree-local working-memory cost are
+retained in `CostedDotProductTree` alternatives. The terminal boundary resolves
+the recorded expression path and validates the retained terms against that
+source `DotProduct.axis_pairs`; it also checks that alternatives belong to the
+retained generation and that each component multiplication has exactly one
+matching terminal pricing/fallback at its original AxisId site.
+
+Pair-probe, candidate, axis-count, and total node-pricing limits are explicit
+in `DotProductTreeLimits` and part of the versioned
+`procedure-aware-terminal-v4` model identity. Truncation makes terminal
+candidate completeness false. A node with no addition candidate produces typed
+`DotProductNodeProcedureRefusal` evidence; an unpriceable tree is excluded,
+and if no tree remains, sequential addition fallback runs over the already
+priced component products without pricing them again. Signed products and
+over-bound axis counts retain the prior sequential path. The real terminal
+boundary tests exercise axis alignment, intermediate-value-dependent costs,
+side-specific shifts, pair-probe and node-pricing truncation, refusal, and
+exact product pricing. No new cognitive cost coefficient is introduced.

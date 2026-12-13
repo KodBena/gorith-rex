@@ -786,7 +786,7 @@ For example, the source terms 6, 5, and 4 can be evaluated as either:
 
 Both trees produce 15, but they expose different intermediate facts and procedure traces. The conventional 6+4 column operation does carry into the tens column; the complement-to-ten recognition is separate evidence, not a reason to falsify that trace. The cost model must price every internal operation from that node's exact operands and profile evidence, then separately account for the selected pattern's recognition, selection, and reorganization where applicable. A list-level cost based only on the operand multiset, number of operators, or final value would erase this distinction and is not an admissible representation of human arithmetic effort.
 
-The new `SumStrategyPlan` therefore preserves original addend identities at leaves and exact binary addition methods at internal nodes. The current bounded generator explores expression-order left fold and one recognized source-pair grouping (complement-to-ten, double, or near-double); it does not claim exhaustive enumeration of all association trees or multi-pair partitions. Multiplication over a factor sequence requires the analogous source-identified product tree before reassociation can be priced honestly. Dot-product products must continue to be paired by stable `AxisId`; accumulation alternatives must preserve those source pairings.
+The new `SumStrategyPlan` therefore preserves original addend identities at leaves and exact binary addition methods at internal nodes. The current bounded generator explores expression-order left fold and bounded combinations of disjoint recognized source-pair groupings, including same-place-value pairs; it does not claim exhaustive enumeration of all binary associations or pair partitions. The declarative catalogue also contains one guarded two-digit make-next-ten instance, not a general compensation/bridging tree family. Multiplication over a factor sequence is priced with analogous source-identified product trees. Dot-product products remain paired by stable `AxisId`; accumulation alternatives preserve those source pairings within the bounded domain described below.
 
 This operation-tree cost is distinct from rewrite cost. A rewrite application establishes mathematical equivalence; an evaluation tree specifies the human calculation. Do not charge a cognitive event twice merely because it can be described both as a rewrite and as an evaluation strategy.
 
@@ -796,19 +796,35 @@ See [the arithmetic procedure integration work order](work-orders/arithmetic-pro
 
 ### AxisId-preserving dot-product accumulation trees
 
-For a dot product with at least two non-negative paired component products
-within the configured axis bound, terminal evaluation now prices each
-component multiplication at its original `OperationSite(path, AxisId)`.
-It then generates a bounded accumulation tree over immutable terms
-`(AxisId, left factor, right factor)`. Regrouping changes only the scalar
-addition order: it never changes the pairing between left and right vector
-components, and it never infers axis identity from vector storage position.
+The production terminal evaluator integrates this family at the
+`ProcedureAwareCostModel.terminal_evaluation` boundary. For a dot product with
+at least two non-negative paired component products within the configured axis
+bound, it obtains the source terms only from `DotProduct.axis_pairs` and
+retains each `(AxisId, left factor, right factor)` in a `DotProductTerm`.
+It prices every component multiplication exactly once at
+`OperationSite(path, AxisId)`; the existing left/right shifted-vector
+adjustments remain separate operations at their original side-specific sites.
 
-Each internal addition node is priced through the existing sum-strategy and
-declarative-addition generators, with local AxisId-set provenance and its own
-selection evidence. The enclosing tree has a separate selection event,
-reorganization charge, and working-memory charge. Pair, candidate, axis-count,
-and total node-pricing budgets are explicit and form part of terminal model
-identity. Candidate truncation and unpriceable-node refusal evidence are
-preserved. Signed or over-bound dot products continue through the existing
-sequential path. No new cognitive cost coefficient is introduced.
+The generator currently explores a bounded source-order baseline and
+single-pair regroupings. It does not enumerate every binary association or
+permutation. Every internal addition node is priced using both the existing
+sum-strategy and declarative-addition generators at its actual child values.
+Node-local AxisId-set provenance and selection evidence, generation results,
+tree-level selection/reorganization, and tree-local working-memory cost are
+retained in `CostedDotProductTree` alternatives. The terminal boundary resolves
+the recorded expression path and validates the retained terms against that
+source `DotProduct.axis_pairs`; it also checks that alternatives belong to the
+retained generation and that each component multiplication has exactly one
+matching terminal pricing/fallback at its original AxisId site.
+
+Pair-probe, candidate, axis-count, and total node-pricing limits are explicit
+in `DotProductTreeLimits` and part of the versioned
+`procedure-aware-terminal-v4` model identity. Truncation makes terminal
+candidate completeness false. A node with no addition candidate produces typed
+`DotProductNodeProcedureRefusal` evidence; an unpriceable tree is excluded,
+and if no tree remains, sequential addition fallback runs over the already
+priced component products without pricing them again. Signed products and
+over-bound axis counts retain the prior sequential path. The real terminal
+boundary tests exercise axis alignment, intermediate-value-dependent costs,
+side-specific shifts, pair-probe and node-pricing truncation, refusal, and
+exact product pricing. No new cognitive cost coefficient is introduced.
