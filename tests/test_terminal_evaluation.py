@@ -778,7 +778,7 @@ def test_repertoire_order_is_canonical_for_model_identity_and_bounded_pricing() 
 
     assert forward_model.repertoire.available_rules == (simple.reference, with_zero.reference)
     assert forward_model.identity == reverse_model.identity
-    assert forward_model.identity.startswith("procedure-aware-terminal-v2|")
+    assert forward_model.identity.startswith("procedure-aware-terminal-v3|")
 
     forward_result = forward_model.terminal_evaluation(
         expression, default_evaluation_planner(expression),

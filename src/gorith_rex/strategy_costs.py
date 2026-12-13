@@ -26,6 +26,7 @@ from .product_strategies import (
     ProductTreeCandidate,
 )
 from .fluency import (
+    ArithmeticFactKey, ArithmeticFactKind,
     ColumnAdditionTrace, EstimatedFallbackFact, FactFluencyLookup,
     MeasuredFactFluency, ProceduralOnlyFact,
 )
@@ -490,12 +491,11 @@ class ProductNodeProcedurePricing:
             and isinstance(declarative_generation, ArithmeticStrategyGenerationComplete)
         )
         expected_ids = {
-            candidate.strategy_id
-            for candidate in (
-                *multiplication_generation.candidates,
-                *declarative_generation.candidates,
-            )
+            candidate.strategy_id for candidate in multiplication_generation.candidates
         }
+        expected_ids.update(
+            candidate.strategy_id for candidate in declarative_generation.candidates
+        )
         actual_ids = {item.strategy_id for item in self.alternatives}
         if (
             actual_ids != expected_ids
@@ -517,12 +517,22 @@ class ProductNodeProcedurePricing:
             for item in self.alternatives
         ):
             raise ValueError("product-node alternatives do not share their exact selection boundary")
+        expected_fact = ArithmeticFactKey.of(
+            ArithmeticFactKind.MULTIPLICATION,
+            self.node.left_operand,
+            self.node.right_operand,
+        )
         if any(
-            item.operands != (self.node.left_operand, self.node.right_operand)
+            ArithmeticFactKey.of(
+                ArithmeticFactKind.MULTIPLICATION,
+                *item.operands,
+            ) != expected_fact
             or item.result != self.node.value
             for item in self.alternatives
         ):
-            raise ValueError("product-node procedure candidate does not match the exact tree operands")
+            raise ValueError(
+                "product-node procedure candidate does not match the commutative tree multiplication"
+            )
 
     @property
     def selected(self) -> CostedProductNodeProcedure:

@@ -944,7 +944,7 @@ def _price_product_tree_operation(
         and all_node_generation_complete
     )
     ranked_candidates: list[CostedProductTree] = []
-    for product_candidate, node_pricings in priced_candidates:
+    for product_candidate, priced_node_sequence in priced_candidates:
         tree_evidence = ProductTreeSelectionEvidence(
             len(priced_candidates),
             product_candidate.strategy_id,
@@ -952,7 +952,7 @@ def _price_product_tree_operation(
         )
         ranked_candidates.append(price_product_tree_candidate(
             product_candidate,
-            node_pricings,
+            priced_node_sequence,
             model.strategy_cost_model,
             tree_evidence,
         ))
