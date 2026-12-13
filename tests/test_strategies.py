@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from gorith_rex import (
+    ArithmeticDigitPosition,
     ArithmeticFactKey,
     ArithmeticProcedureExecutionWitness,
     ArithmeticFactKind,
