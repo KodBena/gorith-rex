@@ -15,7 +15,11 @@ from gorith_rex.costs import (
     load_cost_profile,
     load_default_cost_profile,
 )
-from gorith_rex.domain import AxisId, Difference, DotProduct, ExactQuotient, IntegerLiteral, Power, Product, Sum, Vector, expression_value
+from gorith_rex.decimal_shift import DecimalShiftPlaces
+from gorith_rex.domain import (
+    AxisId, DecimalShift, Difference, DotProduct, ExactQuotient, IntegerLiteral,
+    Power, Product, Sum, Vector, expression_value,
+)
 
 
 def test_cost_rejects_negative_non_finite_and_non_numeric_values() -> None:
@@ -31,7 +35,7 @@ def test_cost_retains_decimal_exactness() -> None:
 
 
 def test_cost_profile_loads_all_primitive_and_rewrite_costs(cost_profile: CostProfile) -> None:
-    assert cost_profile.identity == "provisional-relative-effort-v3"
+    assert cost_profile.identity == "provisional-relative-effort-v4"
     assert {kind for kind, _ in cost_profile.primitive_costs} == set(PrimitiveKind)
     assert "gcd_extraction" in {rule_id for rule_id, _ in cost_profile.rewrite_costs}
 
@@ -39,10 +43,11 @@ def test_cost_profile_loads_all_primitive_and_rewrite_costs(cost_profile: CostPr
 def test_cost_profile_rejects_string_costs_in_toml(tmp_path: Path) -> None:
     path = tmp_path / "costs.toml"
     path.write_text(
-        "schema_version = 1\nidentity = 'bad'\n"
+        "schema_version = 2\nidentity = 'bad'\n"
         "[rewrite]\nexample = '1.0'\n"
         "[primitive]\naddition = 1.0\nsubtraction = 1.0\n"
-        "multiplication = 1.0\nexact_division = 1.0\npower = 1.0\n",
+        "multiplication = 1.0\nexact_division = 1.0\npower = 1.0\n"
+        "decimal_shift = 0.1\n",
         encoding="utf-8",
     )
     with pytest.raises(TypeError, match="numeric"):
@@ -78,7 +83,7 @@ def test_expression_cost_counts_the_exact_evaluation_tree(cost_profile: CostProf
 
 def test_default_cost_profile_is_available_without_a_repository_path() -> None:
     profile = load_default_cost_profile()
-    assert profile.identity == "provisional-relative-effort-v3"
+    assert profile.identity == "provisional-relative-effort-v4"
 
 
 def test_cost_model_can_distinguish_primitive_contexts() -> None:
@@ -197,3 +202,35 @@ def test_vector_sum_cost_preserves_shift_and_axis_operation_sites() -> None:
         AxisId(0), AxisId(1), AxisId(1), AxisId(2), AxisId(2),
     )
     assert all(operation.site.vector_side is VectorOperandSide.VECTOR for operation in model.operations)
+
+
+
+def test_decimal_shift_is_a_distinct_exact_primitive_and_uses_its_own_cost() -> None:
+    expression = DecimalShift(IntegerLiteral(25), DecimalShiftPlaces(1))
+    operations = expression_operations(expression)
+    assert operations == (
+        PrimitiveOperation(PrimitiveKind.DECIMAL_SHIFT, (25, 1), 250),
+    )
+    profile = load_default_cost_profile()
+    assert expression_cost(expression, profile) == Cost.parse(0.1)
+    assert dict(profile.primitive_costs)[PrimitiveKind.DECIMAL_SHIFT] == Cost.parse(0.1)
+
+
+def test_decimal_shift_primitive_refuses_a_non_exact_right_shift() -> None:
+    with pytest.raises(ValueError, match="exact divisibility"):
+        PrimitiveOperation(PrimitiveKind.DECIMAL_SHIFT, (123, -1), 12)
+    assert PrimitiveOperation(PrimitiveKind.DECIMAL_SHIFT, (-120, -1), -12).result == -12
+
+
+
+def test_cost_profile_refuses_legacy_schema_without_a_shift_price(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-costs.toml"
+    path.write_text(
+        "schema_version = 1\nidentity = 'legacy'\n"
+        "[rewrite]\nexample = 1.0\n"
+        "[primitive]\naddition = 1.0\nsubtraction = 1.0\n"
+        "multiplication = 1.0\nexact_division = 1.0\npower = 1.0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="unsupported cost profile schema 1"):
+        load_cost_profile(path)

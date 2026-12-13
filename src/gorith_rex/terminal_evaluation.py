@@ -26,6 +26,7 @@ from .costs import (
 )
 from .domain import (
     AxisId,
+    DecimalShift,
     Difference,
     DotProduct,
     ExactQuotient,
@@ -777,6 +778,24 @@ def _price_expression(
         )
         _record_fallback(
             path, TerminalFallbackReason.UNSUPPORTED_PRIMITIVE, (operation,), (), model, total,
+        )
+        return
+    if isinstance(expression, DecimalShift):
+        _price_expression(expression.operand, path + (0,), model, total)
+        operand = expression_value(expression.operand)
+        operation = PrimitiveOperation(
+            PrimitiveKind.DECIMAL_SHIFT,
+            (operand, expression.places.value),
+            expression_value(expression),
+            OperationSite(path),
+        )
+        _record_fallback(
+            path,
+            TerminalFallbackReason.UNSUPPORTED_PRIMITIVE,
+            (operation,),
+            (),
+            model,
+            total,
         )
         return
     if isinstance(expression, Power):

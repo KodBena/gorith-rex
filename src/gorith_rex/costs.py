@@ -9,8 +9,10 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Protocol
 
+from .decimal_shift import DecimalShiftPlaces, DecimalShiftTrace
 from .domain import (
     AxisId,
+    DecimalShift,
     ShiftedVector,
     Difference,
     DotProduct,
@@ -39,6 +41,7 @@ class PrimitiveKind(StrEnum):
     MULTIPLICATION = "multiplication"
     EXACT_DIVISION = "exact_division"
     POWER = "power"
+    DECIMAL_SHIFT = "decimal_shift"
 
 
 class CostLocality(StrEnum):
@@ -141,10 +144,14 @@ class PrimitiveOperation:
             if left % right != 0:
                 raise ValueError("exact-division operation must divide without a remainder")
             expected = left // right
-        else:
+        elif self.kind is PrimitiveKind.POWER:
             if right < 0 or (left == 0 and right == 0):
                 raise ValueError("power operation requires a non-negative, defined exponent")
             expected = left ** right
+        else:
+            expected = DecimalShiftTrace.from_operands(
+                left, DecimalShiftPlaces(right),
+            ).result
         if self.result != expected:
             raise ValueError("primitive operation result does not match its operands and kind")
 
@@ -247,7 +254,7 @@ def _decode_cost_profile(data: dict[str, object]) -> CostProfile:
     """Translate untrusted TOML values into a validated immutable profile."""
     if set(data) != {"schema_version", "identity", "rewrite", "primitive"}:
         raise ValueError("cost profile must contain exactly schema_version, identity, rewrite, and primitive")
-    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
+    if type(data["schema_version"]) is not int or data["schema_version"] != 2:
         raise ValueError(f"unsupported cost profile schema {data['schema_version']!r}")
     identity = data["identity"]
     rewrite_data = data["rewrite"]
@@ -409,6 +416,17 @@ def expression_operations(
                 PrimitiveKind.EXACT_DIVISION,
                 (numerator, denominator),
                 numerator // denominator,
+                OperationSite(path),
+            ),
+        )
+    if isinstance(expression, DecimalShift):
+        operand = expression_value(expression.operand)
+        return (
+            *expression_operations(expression.operand, path + (0,)),
+            PrimitiveOperation(
+                PrimitiveKind.DECIMAL_SHIFT,
+                (operand, expression.places.value),
+                expression_value(expression),
                 OperationSite(path),
             ),
         )

@@ -1,6 +1,6 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: Stages 0 and 1 complete and merged; Stage 2 in progress. The typed digit/carry/borrow and signed-subtraction branch features, bounded TOML v1/v2 parser, bounded sum/product trees, and bounded AxisId-preserving dot-product terminal integration are implemented on the active Stage 2 branch. Further corpus semantics remain outstanding. Stages 3–6 are blocked/not started.
+Status: Stages 0 and 1 complete and merged; Stage 2 in progress. The typed digit/carry/borrow and signed-subtraction branch features, exact decimal-shift expression/primitive, bounded TOML v1/v2 parser, bounded sum/product trees, and bounded AxisId-preserving dot-product terminal integration are implemented on the active Stage 2 branch. Decimal-shift procedure-template syntax remains outstanding; further corpus semantics remain open. Stages 3–6 are blocked/not started.
 Programme tracker: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
 Next implementation stage: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22)  
 Completed implementation: [gorith-rex PR #21](https://github.com/KodBena/gorith-rex/pull/21), merged to `main` at `263ce38572a24e8c7ea0022bbc62d36171748a95`  
@@ -259,8 +259,13 @@ retains its previous closed syntax; version 2 adds the signed-subtraction
 branch guard. Both produce immutable `ArithmeticStrategyDocument` values
 containing a catalogue and separately canonicalized repertoire, resolve every
 available rule/version, and reject unsupported syntax or over-budget
-documents. Neither evaluates host-language expressions. Shifts, concatenation,
-cache state, and other unsupported semantics remain refused.
+documents. Neither evaluates host-language expressions. Decimal shifts now
+have a separate exact trace, expression constructor, primitive-operation
+witness, provisional profile price, evaluation-plan node, and terminal fallback.
+The primitive profile schema is version 2 because every complete profile must
+price the new operation. Decimal-shift procedure templates are not yet part of
+the DSL and will require a later format version; concatenation, cache state,
+and other unsupported semantics remain refused.
 
 The parser tests also verify a narrowly guarded, two-digit "make the first
 addend the next ten" compensation rule: (39 + 1) + (28 - 1) = 67. Its

@@ -1,5 +1,5 @@
-schema_version = 1
-identity = "provisional-relative-effort-v3"
+schema_version = 2
+identity = "provisional-relative-effort-v4"
 
 # These are deliberately provisional comparison weights, not measured user data.
 # They price one rewrite application. Structural witnesses retain per-axis counts
@@ -26,3 +26,6 @@ subtraction = 1.0
 multiplication = 1.5
 exact_division = 1.6
 power = 2.0
+# A provisional low relative weight for the qualitative "nearly free" shift prior;
+# this is replaceable and is not a measured per-person coefficient.
+decimal_shift = 0.1

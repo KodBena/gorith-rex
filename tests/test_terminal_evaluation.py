@@ -57,6 +57,8 @@ from gorith_rex import (
     Cost,
     CostLocality,
     CostProfile,
+    DecimalShift,
+    DecimalShiftPlaces,
     Difference,
     DotProduct,
     IntegerLiteral,
@@ -1348,3 +1350,29 @@ def test_single_component_vector_sum_has_no_phantom_primitive_operation() -> Non
     assert terminal.decisions == ()
     assert terminal.primitive_operations == ()
     assert terminal.cost == Cost.parse(0)
+
+
+
+def test_decimal_shift_is_retained_and_costed_as_a_distinct_terminal_primitive() -> None:
+    expression = DecimalShift(IntegerLiteral(25), DecimalShiftPlaces(1))
+    model = ProcedureAwareCostModel(
+        load_default_cost_profile(),
+        _profile(procedural_only=True),
+        SyntheticStrategyCosts(),
+        ArithmeticStrategyCatalogue(()),
+        ArithmeticStrategyRepertoire(()),
+    )
+    terminal = model.terminal_evaluation(
+        expression,
+        default_evaluation_planner(expression),
+    )
+    assert terminal.value == 250
+    assert terminal.primitive_operations == (
+        PrimitiveOperation(
+            PrimitiveKind.DECIMAL_SHIFT,
+            (25, 1),
+            250,
+        ),
+    )
+    assert isinstance(terminal.decisions[0], TerminalPrimitiveFallback)
+    assert terminal.breakdown.legacy_primitive_operations == Cost.parse(0.1)

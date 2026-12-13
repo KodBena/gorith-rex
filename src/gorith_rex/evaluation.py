@@ -12,7 +12,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol, TypeAlias, cast
 
+from .decimal_shift import DecimalShiftPlaces, DecimalShiftTrace
 from .domain import (
+    DecimalShift,
     Difference,
     DotProduct,
     ExactQuotient,
@@ -70,7 +72,7 @@ class EvaluationApply:
         if not isinstance(self.operator, EvaluationOperator):
             raise TypeError("evaluation operation requires an EvaluationOperator")
         if not isinstance(self.operands, tuple) or any(
-            not isinstance(operand, (EvaluationLiteral, EvaluationTaskRef, EvaluationApply))
+            not isinstance(operand, (EvaluationLiteral, EvaluationTaskRef, EvaluationApply, EvaluationDecimalShift))
             for operand in self.operands
         ):
             raise TypeError("evaluation operands must form an immutable EvaluationNode tuple")
@@ -84,7 +86,26 @@ class EvaluationApply:
             raise ValueError("binary evaluation operation requires exactly two operands")
 
 
-EvaluationNode: TypeAlias = EvaluationLiteral | EvaluationTaskRef | EvaluationApply
+@dataclass(frozen=True, slots=True)
+class EvaluationDecimalShift:
+    """One exact decimal shift retained as a unary pending operation."""
+
+    operand: EvaluationNode
+    places: DecimalShiftPlaces
+
+    def __post_init__(self) -> None:
+        if not isinstance(
+            self.operand,
+            (EvaluationLiteral, EvaluationTaskRef, EvaluationApply, EvaluationDecimalShift),
+        ):
+            raise TypeError("decimal-shift evaluation operand must be an EvaluationNode")
+        if not isinstance(self.places, DecimalShiftPlaces):
+            raise TypeError("decimal-shift evaluation requires DecimalShiftPlaces")
+
+
+EvaluationNode: TypeAlias = (
+    EvaluationLiteral | EvaluationTaskRef | EvaluationApply | EvaluationDecimalShift
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +122,7 @@ class EvaluationTask:
         if not isinstance(self.label, str) or not self.label.strip():
             raise ValueError("evaluation task requires a human-readable label")
         if not isinstance(self.problem, (
-            IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
+            IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, DecimalShift, Power,
         )):
             raise TypeError("evaluation task problem must be an Expression")
 
@@ -130,7 +151,10 @@ class EvaluationPlan:
             not isinstance(task, EvaluationTask) for task in self.tasks
         ):
             raise TypeError("evaluation plan tasks must be an immutable tuple")
-        if not isinstance(self.assembly, (EvaluationLiteral, EvaluationTaskRef, EvaluationApply)):
+        if not isinstance(
+            self.assembly,
+            (EvaluationLiteral, EvaluationTaskRef, EvaluationApply, EvaluationDecimalShift),
+        ):
             raise TypeError("evaluation assembly must be an EvaluationNode")
         identifiers = tuple(task.task_id for task in self.tasks)
         if len(set(identifiers)) != len(identifiers):
@@ -199,6 +223,8 @@ class EvaluationPlan:
                     EvaluationOperator.EXACT_DIVISION,
                     (lower(node.numerator), lower(node.denominator)),
                 )
+            if isinstance(node, DecimalShift):
+                return EvaluationDecimalShift(lower(node.operand), node.places)
             if isinstance(node, Power):
                 return EvaluationApply(
                     EvaluationOperator.POWER,
@@ -271,6 +297,9 @@ def _evaluate_node(node: EvaluationNode, values: dict[str, int]) -> int:
             return values[node.task_id]
         except KeyError as exc:
             raise ValueError(f"unresolved evaluation task {node.task_id!r}") from exc
+    if isinstance(node, EvaluationDecimalShift):
+        operand = _evaluate_node(node.operand, values)
+        return DecimalShiftTrace.from_operands(operand, node.places).result
     operands: tuple[int, ...] = tuple(_evaluate_node(operand, values) for operand in node.operands)
     if node.operator is EvaluationOperator.SUM:
         return sum(operands)
@@ -298,6 +327,8 @@ def _task_references(node: EvaluationNode) -> set[str]:
         return set()
     if isinstance(node, EvaluationTaskRef):
         return {node.task_id}
+    if isinstance(node, EvaluationDecimalShift):
+        return _task_references(node.operand)
     references: set[str] = set()
     for operand in node.operands:
         references.update(_task_references(operand))
@@ -313,6 +344,11 @@ def _substitute_task(
         return node
     if isinstance(node, EvaluationTaskRef):
         return replacement if node.task_id == task_id else node
+    if isinstance(node, EvaluationDecimalShift):
+        return EvaluationDecimalShift(
+            _substitute_task(node.operand, task_id, replacement),
+            node.places,
+        )
     return EvaluationApply(
         node.operator,
         tuple(_substitute_task(operand, task_id, replacement) for operand in node.operands),
@@ -325,6 +361,9 @@ def _render_node(node: EvaluationNode, parent_precedence: int = 0) -> str:
         return str(node.value)
     if isinstance(node, EvaluationTaskRef):
         return f"□{node.task_id}"
+    if isinstance(node, EvaluationDecimalShift):
+        operand = _render_node(node.operand, 3)
+        return f"shift10({operand}, {node.places.value:+d})"
 
     if node.operator is EvaluationOperator.SUM:
         precedence = 1

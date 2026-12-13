@@ -74,10 +74,10 @@ def test_optimizer_marks_state_budget_exhaustion_as_incomplete(
 def test_cost_profile_refuses_incomplete_rule_cost_table(tmp_path: Path) -> None:
     path = tmp_path / "costs.toml"
     path.write_text(
-        "schema_version = 1\nidentity = 'missing-rule'\n"
+        "schema_version = 2\nidentity = 'missing-rule'\n"
         "[rewrite]\ngcd_extraction = 1.0\n"
         "[primitive]\naddition = 1.0\nsubtraction = 1.0\n"
-        "multiplication = 1.0\nexact_division = 1.0\npower = 1.0\n",
+        "multiplication = 1.0\nexact_division = 1.0\npower = 1.0\ndecimal_shift = 0.1\n",
         encoding="utf-8",
     )
     profile = load_cost_profile(path)

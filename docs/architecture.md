@@ -148,8 +148,8 @@ mathematical derivation. It contains:
 
 - independently resolvable `EvaluationTask` values, each holding a residual
   expression;
-- an assembly expression made from literals, named task references, and
-  explicit pending arithmetic operations; and
+- an assembly expression made from literals, named task references, explicit
+  pending arithmetic operations, and a distinct unary `EvaluationDecimalShift`; and
 - an explicit task resolution order.
 
 The assembly is a multi-hole expression context. It may retain arbitrary
@@ -195,9 +195,28 @@ components. Thus a future interpreter can price transposition per axis,
 inspect operand magnitudes, or estimate carry propagation without reconstructing
 axes or operation order from a scalar result.
 
+A `DecimalShift` is a first-class unary expression constructor over an exact
+integer operand and a signed `DecimalShiftPlaces` value bounded to ±64. Positive
+places shift left; negative places shift right only when the source is exactly
+divisible by the corresponding power of ten. The source magnitude is bounded
+to 64 decimal digits and the maximum left-shift result to 128 digits.
+`DecimalShiftTrace` owns the exact replay contract. The expression algebra,
+traversal, rendering, evaluation plan, and `expression_operations` retain the
+shift as its own operation, with `OperationSite` provenance; it is not erased
+into multiplication or division. Terminal evaluation prices the explicit
+`DECIMAL_SHIFT` primitive while preserving a typed unsupported-procedure
+fallback. Native wire format v2 does not contain this constructor, so the
+native admission boundary refuses such trees and normal execution falls back
+to the Python backend.
+
 The initial `CostProfile` is a strict, versioned TOML table with separate
-rewrite and primitive-operation prices. Its packaged values are provisional
-relative-effort weights, not empirically calibrated human measurements. Custom
+rewrite and primitive-operation prices. Adding `decimal_shift` makes its custom
+TOML schema version 2; version-1 profiles require explicit migration by adding
+that primitive price. The packaged shift price is deliberately provisional
+and low (0.1), reflecting a qualitative near-free prior only; it is not
+empirically calibrated or person-specific. All packaged values remain
+provisional relative-effort weights, not empirically calibrated human
+measurements. Custom
 `CostModel` implementations can inspect richer facts of one operation or one
 application without changing rules or the optimizer. A model whose prices depend
 on more than that is non-local; see the next section.
@@ -243,8 +262,9 @@ These types record the current-state observations and one exact procedural
 witness; they do not yet infer a latent strategy, select among procedures, or
 map latency / correctness to the optimizer's relative-effort unit. That
 projection and the strategy-selection contract must be explicit and versioned.
-The packaged cost table remains provisional and unchanged. These types do not
-make memory- or derivation-history-dependent costs admissible to the rewrite
+The packaged cost table remains provisional. Its new decimal-shift price is a
+qualitative low prior, not a measured per-person coefficient. These types do
+not make memory- or derivation-history-dependent costs admissible to the rewrite
 search: `NON_LOCAL` models remain refused until the state, dominance, and
 pruning contracts below support them.
 
@@ -323,12 +343,16 @@ inspection is bounded at 256 and generated candidates at 256 (default 64).
 The result distinguishes complete generation from truncation and retains
 typed rejection and truncation reasons. Stage 0 establishes semantics and
 type contracts before syntax. Stage 2 adds `parse_arithmetic_strategy_toml`,
-a version-1 UTF-8 TOML boundary that elaborates only this closed algebra. It
-accepts at most 64 KiB, 256 rules and repertoire entries, 4096 combined guard
-and template nodes, guard depth 16, and template depth 32. Every table has an
-exact key set; unsupported guards, operators, keys, malformed fields, and
-unresolved repertoire references are refused. The parser does not evaluate
-expressions, import callbacks, or invoke host-language code. It returns an
+a bounded UTF-8 TOML boundary with format versions 1 and 2. Version 1 retains
+the original closed algebra; version 2 adds the signed-subtraction branch
+guard. Decimal shifts are currently exact expression/cost primitives, not yet
+available as user-authored procedure-template nodes; a later format version
+must introduce that constructor explicitly. The parser accepts at most 64 KiB,
+256 rules and repertoire entries, 4096 combined guard and template nodes,
+guard depth 16, and template depth 32. Every table has an exact key set;
+unsupported guards, operators, keys, malformed fields, and unresolved
+repertoire references are refused. The parser does not evaluate expressions,
+import callbacks, or invoke host-language code. It returns an
 `ArithmeticStrategyDocument` containing the resolved immutable catalogue and
 the separately canonicalized repertoire. A bounded two-digit make-next-ten
 compensation rule demonstrates that the existing template algebra can express

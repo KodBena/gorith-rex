@@ -30,6 +30,7 @@ PRIMITIVE_PRICES = {
     PrimitiveKind.MULTIPLICATION: Decimal("1.2"),
     PrimitiveKind.EXACT_DIVISION: Decimal("1.3"),
     PrimitiveKind.POWER: Decimal("1.4"),
+    PrimitiveKind.DECIMAL_SHIFT: Decimal("0.1"),
 }
 
 
@@ -145,7 +146,7 @@ def test_cost_profile_boundary_rejects_non_exact_or_invalid_prices(
 def test_default_profile_prices_every_registered_rule_and_remains_compatible_with_default_catalogue() -> None:
     profile = load_default_cost_profile()
     all_ids = {definition.rule_id.value for definition in RULE_DEFINITIONS}
-    assert profile.identity == "provisional-relative-effort-v3"
+    assert profile.identity == "provisional-relative-effort-v4"
     assert {rule_id for rule_id, _ in profile.rewrite_costs} == all_ids
     assert validate_cost_profile(profile, default_catalogue()) is profile
 

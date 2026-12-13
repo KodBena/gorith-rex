@@ -14,7 +14,7 @@ semantic or cognitive distinction remains unspecified.
 
 | Proposal | Source shape / arity | Domain and total guard | Semantics and exact witness | Cost evidence | Resource bound | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Decimal shifts | Unary operand and signed shift amount | Non-negative exponent; right shift requires exact divisibility and sign policy | No shift primitive/witness. Multiplication by a power of ten reproduces values, not the shift event. | No shift-specific evidence | No typed exponent bound | Unsupported |
+| Decimal shifts | Unary exact-integer operand and signed decimal-place count | Source magnitude at most 64 digits; places in [-64, 64]; right shifts require exact divisibility; negative values preserve sign; left results bounded to 128 digits | `DecimalShiftTrace` and first-class `DecimalShift` expression preserve direction/places and replay exact integer results. `expression_operations` emits a distinct `PrimitiveKind.DECIMAL_SHIFT`; `EvaluationDecimalShift` preserves it in pending evaluation. Terminal evaluation retains a typed primitive fallback. Decimal-shift procedure templates are not yet admitted by the DSL. | Separate provisional relative weight 0.1, reflecting a qualitative near-free prior only; no empirical or person-specific cost evidence | 64 source digits, ±64 places, 128 result digits | Ambiguous / partial: exact expression and cost primitive supported; declarative strategy procedure remains outstanding |
 | Width-guarded concatenation | Ordered prefix, suffix, and suffix width | Non-negative blocks and 0 <= suffix < 10**width | No concatenation primitive, width witness, or replay contract | No concatenation evidence | No declared width bound | Unsupported |
 | Halving | Unary operand or binary derived step | Exact half requires evenness; odd case must be refused or distinct | ExactQuotient and parity/divisibility guards can express exact integer result; no half primitive or strategy trace | No distinct half cost | Existing template node/depth bound | Ambiguous |
 | Doubling | Unary operand or binary derived step | Integer domain must be explicit | Existing multiplication/addition procedures can replay derived doubling; a DSL multiplication by two is not a distinct cognitive doubling primitive | Existing procedure trace only | Existing template/candidate bounds | Ambiguous |
@@ -60,6 +60,16 @@ is candidate-admission evidence only; it does not provide a measured borrow
 cost or imply that arbitrary natural-number subtraction rules use column
 subtraction.
 
+Decimal shifts now have an exact bounded primitive trace and first-class
+expression representation. A positive signed place count shifts left; a
+negative count shifts right only when exactly divisible. Their operation site
+and signed places are retained in the primitive witness, and the terminal
+evaluator uses a typed fallback until the declarative strategy DSL gains a
+shift template node. The default profile's 0.1 shift weight is a provisional
+qualitative prior, not empirical or person-specific evidence. The custom
+primitive profile schema is now version 2; legacy profiles must be explicitly
+migrated rather than silently assigning an uncalibrated cost.
+
 Signed subtraction has a separate `SignedColumnSubtractionTrace`. Opposite
 nonzero signs select exact magnitude addition; all other sign combinations
 select exact magnitude difference. The result sign is derived from the original
@@ -80,8 +90,9 @@ Before adding a strategy family, define its typed source pattern, total guard,
 operation/state algebra, replay witness, cost ownership, and generation bound.
 Signed subtraction is now represented by its separate exact trace and branch
 guard; explicit borrow-mutating techniques beyond the current conventional
-column trace remain unsupported. Next add positional decimal-shift and
-width-safe concatenation primitives. Add explicit cache state before
+column trace remain unsupported. Decimal shifts are now exact expression and
+primitive-cost semantics; the next shift task is the versioned declarative
+procedure-template node. Then add width-safe concatenation primitives. Add explicit cache state before
 admitting sparse-cache reuse. A working-memory DSL feature should be defined
 against source-identified evaluation trees, without conflating the existing
 candidate-local WorkingMemoryFootprint with plan-wide liveness. Extend the bounded parser/elaborator only after any additional semantic

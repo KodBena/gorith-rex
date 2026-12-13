@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol, TypeAlias, TypeVar, cast
 
+from .decimal_shift import DecimalShiftPlaces, DecimalShiftTrace
+
 
 def _value_cache() -> int | None:
     """Declare a lazily filled exact-integer-value slot, excluded from init, repr and equality.
@@ -352,6 +354,22 @@ class ExactQuotient:
 
 
 @dataclass(frozen=True, slots=True)
+class DecimalShift:
+    """Shift the exact integer value of an operand by a signed decimal-place count."""
+
+    operand: Expression
+    places: DecimalShiftPlaces
+
+    _value: int | None = _value_cache()
+
+    def __post_init__(self) -> None:
+        _require_expressions((self.operand,))
+        if not isinstance(self.places, DecimalShiftPlaces):
+            raise TypeError("decimal shift expression requires DecimalShiftPlaces")
+        DecimalShiftTrace.from_operands(expression_value(self.operand), self.places)
+
+
+@dataclass(frozen=True, slots=True)
 class Power:
     """An integer power with a non-negative, explicit exponent."""
 
@@ -369,10 +387,10 @@ class Power:
 
 
 Expression: TypeAlias = (
-    IntegerLiteral | TriangularNumber | DotProduct | VectorSum | Sum | Difference | Product | ExactQuotient | Power
+    IntegerLiteral | TriangularNumber | DotProduct | VectorSum | Sum | Difference | Product | ExactQuotient | DecimalShift | Power
 )
 EXPRESSION_TYPES = (
-    IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power,
+    IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, DecimalShift, Power,
 )
 T = TypeVar("T")
 
@@ -388,6 +406,7 @@ class ExpressionAlgebra(Protocol[T]):
     def difference(self, minuend: T, subtrahend: T) -> T: ...
     def product(self, left: T, right: T) -> T: ...
     def exact_quotient(self, numerator: T, denominator: T) -> T: ...
+    def decimal_shift(self, operand: T, places: DecimalShiftPlaces) -> T: ...
     def power(self, base: T, exponent: int) -> T: ...
 
 
@@ -453,6 +472,11 @@ def _fold_compound(
             fold_expression(expression.numerator, algebra, memo),
             fold_expression(expression.denominator, algebra, memo),
         )
+    if isinstance(expression, DecimalShift):
+        return algebra.decimal_shift(
+            fold_expression(expression.operand, algebra, memo),
+            expression.places,
+        )
     if isinstance(expression, Power):
         return algebra.power(fold_expression(expression.base, algebra, memo), expression.exponent)
     raise TypeError(f"unsupported expression type: {type(expression).__name__}")
@@ -503,6 +527,9 @@ class _IntegerAlgebra(ExpressionAlgebra[int]):
         if denominator == 0 or numerator % denominator != 0:
             raise ValueError("expression contains an invalid exact quotient")
         return numerator // denominator
+
+    def decimal_shift(self, operand: int, places: DecimalShiftPlaces) -> int:
+        return DecimalShiftTrace.from_operands(operand, places).result
 
     def power(self, base: int, exponent: int) -> int:
         # Power nodes validate non-negative integer exponents; the builtin

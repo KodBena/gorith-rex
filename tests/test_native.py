@@ -13,6 +13,7 @@ from cost_models import OperandAwareModel, constant_profile
 from gorith_rex.best_first import optimize_best_first
 from gorith_rex.costs import Cost, CostProfile, PrimitiveKind
 from gorith_rex.domain import (
+    DecimalShift,
     Difference,
     DotProduct,
     ExactQuotient,
@@ -27,6 +28,7 @@ from gorith_rex.domain import (
     VectorSum,
     expression_value,
 )
+from gorith_rex.decimal_shift import DecimalShiftPlaces
 from gorith_rex.expression import expression_from_linear_form
 from gorith_rex.native import (
     ExecutionBackend,
@@ -397,6 +399,7 @@ def _vector_rule_profile(rule_id: str, catalogue: RewriteCatalogue) -> CostProfi
             PrimitiveKind.MULTIPLICATION: Decimal("0.1"),
             PrimitiveKind.EXACT_DIVISION: Decimal("1"),
             PrimitiveKind.POWER: Decimal("0.1"),
+            PrimitiveKind.DECIMAL_SHIFT: Decimal("0.1"),
         },
     )
 
@@ -549,6 +552,7 @@ def test_native_composes_a_rewrite_that_introduces_vector_sum_with_later_recogni
             PrimitiveKind.MULTIPLICATION: Decimal("0.1"),
             PrimitiveKind.EXACT_DIVISION: Decimal("1"),
             PrimitiveKind.POWER: Decimal("0.1"),
+            PrimitiveKind.DECIMAL_SHIFT: Decimal("0.1"),
         },
     )
     with patch("gorith_rex.native.load_native_library", return_value=native_library):
@@ -663,6 +667,7 @@ def test_native_refuses_custom_implementation_that_reuses_a_builtin_rule_id(
             PrimitiveKind.MULTIPLICATION: Decimal("1"),
             PrimitiveKind.EXACT_DIVISION: Decimal("1"),
             PrimitiveKind.POWER: Decimal("1"),
+            PrimitiveKind.DECIMAL_SHIFT: Decimal("0.1"),
         },
     )
     expression = VectorSum(Vector.from_values((1, 1, 1)))
@@ -734,3 +739,30 @@ def test_native_kernel_with_expansion_limit_outside_public_json_domain_is_reject
     scripted = _ScriptedKernel(_scripted_outcome(0, 0, (), 1, 2))
     scripted.rex_max_expansions = _ScriptedFunction(lambda: (1 << 63) - 1)
     assert inspect_native_kernel(scripted) is None  # type: ignore[arg-type]
+
+
+
+def test_native_boundary_refuses_decimal_shift_before_wire_serialization(
+    native_library: ctypes.CDLL,
+    cost_profile: CostProfile,
+) -> None:
+    expression = DecimalShift(IntegerLiteral(25), DecimalShiftPlaces(1))
+    with patch("gorith_rex.native.load_native_library", return_value=native_library):
+        receipt = execute(
+            expression,
+            default_catalogue(),
+            cost_profile,
+            preference=ExecutionPreference.PREFER_NATIVE,
+        )
+        with pytest.raises(NativeExecutionRefused) as refused:
+            execute(
+                expression,
+                default_catalogue(),
+                cost_profile,
+                preference=ExecutionPreference.NATIVE_REQUIRED,
+            )
+    assert receipt.backend is ExecutionBackend.PYTHON
+    assert receipt.native_refusal is not None
+    assert receipt.native_refusal.reason is NativeDeclineReason.UNSUPPORTED_EXPRESSION
+    assert "not part of native wire format version 2" in receipt.native_refusal.detail
+    assert refused.value.refusal.reason is NativeDeclineReason.UNSUPPORTED_EXPRESSION

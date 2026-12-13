@@ -19,6 +19,7 @@ from pathlib import Path
 from .best_first import optimize_best_first
 from .costs import CostModel, CostProfile, PrimitiveKind, expression_cost
 from .domain import (
+    DecimalShift,
     Difference,
     DotProduct,
     ExactQuotient,
@@ -60,6 +61,8 @@ _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
 # The public capability manifest is JSON consumed by JavaScript clients.
 _MAX_EXPANSIONS = (1 << 53) - 1
+# ABI v2 has a fixed five-kind primitive price vector. DecimalShift is refused
+# by the expression admission boundary and is deliberately absent from this wire contract.
 _PRIMITIVE_ORDER = (
     PrimitiveKind.ADDITION,
     PrimitiveKind.SUBTRACTION,
@@ -444,6 +447,11 @@ def _expression_refusal(expression: Expression, info: NativeKernelInfo) -> Nativ
             )
         elif isinstance(node, Power) and not _fits_int64(node.exponent):
             return NativeRefusal(NativeDeclineReason.INTEGER_RANGE, "power exponent exceeds signed 64-bit range")
+        elif isinstance(node, DecimalShift):
+            return NativeRefusal(
+                NativeDeclineReason.UNSUPPORTED_EXPRESSION,
+                "decimal-shift expressions are not part of native wire format version 2",
+            )
 
         try:
             value = expression_value(node)

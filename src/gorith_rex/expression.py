@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 from .domain import (
+    DecimalShift,
     Difference,
     DotProduct,
     ExactQuotient,
@@ -64,6 +65,8 @@ def children(expression: Expression) -> tuple[Expression, ...]:
         return (expression.left, expression.right)
     if isinstance(expression, ExactQuotient):
         return (expression.numerator, expression.denominator)
+    if isinstance(expression, DecimalShift):
+        return (expression.operand,)
     if isinstance(expression, Power):
         return (expression.base,)
     raise TypeError(f"unsupported expression type: {type(expression).__name__}")
@@ -94,7 +97,7 @@ def replace_at_path(
     replacement: Expression,
 ) -> Expression:
     """Return a copy with exactly one scalar-expression subtree replaced (copy-on-write)."""
-    if not isinstance(replacement, (IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, Power)):
+    if not isinstance(replacement, (IntegerLiteral, TriangularNumber, DotProduct, VectorSum, Sum, Difference, Product, ExactQuotient, DecimalShift, Power)):
         raise TypeError("replacement must be an Expression")
     _validate_path(path)
     if not path:
@@ -113,6 +116,8 @@ def replace_at_path(
         return Product(updated[0], updated[1])
     if isinstance(expression, ExactQuotient):
         return ExactQuotient(updated[0], updated[1])
+    if isinstance(expression, DecimalShift):
+        return DecimalShift(updated[0], expression.places)
     if isinstance(expression, Power):
         return Power(updated[0], expression.exponent)
     raise ValueError("a leaf expression cannot have a child path")
@@ -222,6 +227,11 @@ def _render_expression(expression: Expression) -> _RenderedExpression:
             f"({_render_child(expression.numerator, parent='quotient')}) / "
             f"({_render_child(expression.denominator, parent='quotient')})",
             _RenderPrecedence.PRODUCT,
+        )
+    if isinstance(expression, DecimalShift):
+        return _RenderedExpression(
+            f"shift10({_render_child(expression.operand, parent='shift')}, {expression.places.value:+d})",
+            _RenderPrecedence.ATOM,
         )
     if isinstance(expression, Power):
         return _RenderedExpression(

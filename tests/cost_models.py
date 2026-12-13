@@ -32,6 +32,7 @@ class OperandAwareModel:
             PrimitiveKind.MULTIPLICATION: 3,
             PrimitiveKind.EXACT_DIVISION: 4,
             PrimitiveKind.POWER: 5,
+            PrimitiveKind.DECIMAL_SHIFT: 0.1,
         }[operation.kind]
         return Cost(
             Decimal(factor) * Decimal(digits) / 8

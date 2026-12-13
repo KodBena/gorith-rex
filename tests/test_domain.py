@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import pytest
 
+from gorith_rex.decimal_shift import DecimalShiftPlaces
 from gorith_rex.domain import (
+    DecimalShift,
     DotProduct,
     ExactQuotient,
     IntegerLiteral,
@@ -113,6 +115,9 @@ def test_initial_expression_algebra_has_independent_interpreters() -> None:
     expression = Sum((IntegerLiteral(2), Product(IntegerLiteral(3), IntegerLiteral(4))))
     assert fold_expression(expression, _NodeCountAlgebra()) == 5
     assert expression_value(expression) == 14
+    shifted = DecimalShift(IntegerLiteral(25), DecimalShiftPlaces(2))
+    assert fold_expression(shifted, _NodeCountAlgebra()) == 2
+    assert expression_value(shifted) == 2500
 
 
 class _NodeCountAlgebra:
@@ -139,6 +144,9 @@ class _NodeCountAlgebra:
 
     def exact_quotient(self, numerator: int, denominator: int) -> int:
         return 1 + numerator + denominator
+
+    def decimal_shift(self, operand: int, places: DecimalShiftPlaces) -> int:
+        return 1 + operand
 
     def power(self, base: int, exponent: int) -> int:
         return 1 + base
@@ -212,6 +220,16 @@ class _ReferenceIntegerAlgebra:
 
     def exact_quotient(self, numerator: int, denominator: int) -> int:
         return numerator // denominator
+
+    def decimal_shift(self, operand: int, places: DecimalShiftPlaces) -> int:
+        factor = 10 ** abs(places.value)
+        if places.value > 0:
+            return operand * factor
+        if places.value < 0:
+            if operand % factor != 0:
+                raise ValueError("right shift is not exact")
+            return operand // factor
+        return operand
 
     def power(self, base: int, exponent: int) -> int:
         return base**exponent
@@ -339,3 +357,73 @@ def test_triangular_number_has_its_own_expression_algebra_case() -> None:
     assert fold_expression(value, _NodeCountAlgebra()) == 1
     assert fold_expression(value, _ReferenceIntegerAlgebra()) == 6
     assert expression_value(value) == 6
+
+
+
+def test_decimal_shift_expression_retains_operation_and_rewrites_its_operand() -> None:
+    from gorith_rex.expression import children, render, replace_at_path
+
+    original = DecimalShift(
+        Product(IntegerLiteral(5), IntegerLiteral(2)),
+        DecimalShiftPlaces(1),
+    )
+    assert expression_value(original) == 100
+    assert children(original) == (original.operand,)
+    assert render(original) == "shift10(5 × 2, +1)"
+
+    rewritten = replace_at_path(
+        original,
+        (0,),
+        Product(IntegerLiteral(5), IntegerLiteral(3)),
+    )
+    assert isinstance(rewritten, DecimalShift)
+    assert expression_value(rewritten) == 150
+    assert render(rewritten) == "shift10(5 × 3, +1)"
+
+
+def test_decimal_shift_expression_refuses_non_integral_right_shift_and_invalid_contract() -> None:
+    with pytest.raises(ValueError, match="exact divisibility"):
+        DecimalShift(IntegerLiteral(-123), DecimalShiftPlaces(-1))
+    with pytest.raises(TypeError, match="DecimalShiftPlaces"):
+        DecimalShift(IntegerLiteral(120), -1)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="64 magnitude digits"):
+        DecimalShift(IntegerLiteral(10 ** 64), DecimalShiftPlaces(0))
+
+
+
+def test_decimal_shift_remains_a_pending_operation_around_a_dot_product_task() -> None:
+    from gorith_rex.evaluation import (
+        EvaluationApply,
+        EvaluationDecimalShift,
+        EvaluationOperator,
+        default_evaluation_planner,
+        render_evaluation_plan,
+    )
+
+    expression = Product(
+        DecimalShift(
+            DotProduct(
+                Vector.from_values((2, 3)),
+                Vector.from_values((4, 5)),
+            ),
+            DecimalShiftPlaces(1),
+        ),
+        IntegerLiteral(2),
+    )
+    plan = default_evaluation_planner(expression)
+    assert len(plan.tasks) == 1
+    assert plan.result == 460
+    assert isinstance(plan.assembly, EvaluationApply)
+    assert plan.assembly.operator is EvaluationOperator.MULTIPLICATION
+    shift = plan.assembly.operands[0]
+    assert isinstance(shift, EvaluationDecimalShift)
+    assert shift.places == DecimalShiftPlaces(1)
+
+    trace = plan.trace()
+    assert len(trace) == 1
+    assert isinstance(trace[0].pending_after, EvaluationApply)
+    assert isinstance(trace[0].pending_after.operands[0], EvaluationDecimalShift)
+    assert trace[0].pending_after.operands[0].places == DecimalShiftPlaces(1)
+    rendered = render_evaluation_plan(plan)
+    assert "shift10(□t1, +1) × 2" in rendered
+    assert "Final value: 460" in rendered

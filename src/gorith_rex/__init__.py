@@ -37,8 +37,14 @@ from .costs import (
     load_cost_profile,
     load_default_cost_profile,
 )
+from .decimal_shift import (
+    DecimalShiftDirection,
+    DecimalShiftPlaces,
+    DecimalShiftTrace,
+)
 from .domain import (
     AxisId,
+    DecimalShift,
     Difference,
     DotProduct,
     ExactQuotient,
@@ -64,6 +70,7 @@ from .domain import (
 )
 from .evaluation import (
     EvaluationApply,
+    EvaluationDecimalShift,
     EvaluationLiteral,
     EvaluationNode,
     EvaluationOperator,
@@ -241,9 +248,6 @@ from .fluency import (
     ColumnAdditionTrace,
     ColumnSubtractionColumn,
     ColumnSubtractionTrace,
-    DecimalShiftDirection,
-    DecimalShiftPlaces,
-    DecimalShiftTrace,
     SignedColumnSubtractionTrace,
     SignedSubtractionMagnitudeAddition,
     SignedSubtractionMagnitudeDifference,
@@ -618,11 +622,13 @@ __all__ = [
     "CostModel",
     "RewriteCostModel",
     "CostProfile",
+    "DecimalShift",
     "Difference",
     "DotProduct",
     "EqualCoefficientCoalescingRule",
     "EqualCoefficientCoalescingWitness",
     "EvaluationApply",
+    "EvaluationDecimalShift",
     "EvaluationLiteral",
     "EvaluationNode",
     "EvaluationOperator",
