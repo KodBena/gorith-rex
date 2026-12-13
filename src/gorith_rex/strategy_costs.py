@@ -9,7 +9,16 @@ from .addition_procedures import (
     DirectAdditionRetrieval, NearDoubleAdditionExecution, RetrievableFactFluency,
 )
 from .costs import Cost
-from .domain import Difference, ExactQuotient, Expression, IntegerLiteral, Product, Sum
+from .domain import AxisId, Difference, ExactQuotient, Expression, IntegerLiteral, Product, Sum
+from .dot_product_strategies import (
+    DotProductAdditionNode,
+    DotProductEvaluationNode,
+    DotProductOriginalOrderEvaluation,
+    DotProductPairRegroupingWitness,
+    DotProductReorganizationWitness,
+    DotProductTermLeaf,
+    DotProductTreeCandidate,
+)
 from .strategy_catalogue import (
     ArithmeticProcedureExecutionWitness,
     ArithmeticStrategyCandidate,
@@ -47,7 +56,8 @@ from .sum_strategies import (
     MultiPairRegroupingWitness, OriginalOrderEvaluation, SumAdditionNode,
     SumEvaluationNode, SumPairRecognition, SumStrategyGenerationComplete,
     SumStrategyGenerationTruncated, SumStrategyGenerationResult, SumStrategyCandidate,
-    SumStrategyPlan, TriangularFormulaStrategyPlan, TriangularFormulaExecution,
+    SumAddend, SumAddendIdentity, SumStrategyPlan,
+    TriangularFormulaStrategyPlan, TriangularFormulaExecution,
     TriangularSequenceRecognition, TriangularPatternSelectionEvidence,
     SumStrategyTruncationReason, NoPairRecognition, SumAddendLeaf, _sum_addition_nodes,
 )
@@ -116,6 +126,8 @@ StrategySelectionDetail: TypeAlias = (
     | MultiplicationChoiceSelectionEvidence
     | ProductNodeProcedureSelectionEvidence
     | ProductTreeSelectionEvidence
+    | DotProductNodeProcedureSelectionEvidence
+    | DotProductTreeSelectionEvidence
     | TriangularPatternSelectionEvidence
     | ArithmeticStrategyRuleRef
 )
@@ -155,6 +167,7 @@ StrategyReorganizationEvidence: TypeAlias = (
     | PairRegroupingWitness
     | MultiPairRegroupingWitness
     | ProductReorganizationWitness
+    | DotProductReorganizationWitness
 )
 
 
@@ -585,6 +598,300 @@ class CostedProductTree:
 
 
 @dataclass(frozen=True, slots=True)
+class DotProductNodeProcedureSelectionEvidence:
+    """One local sum-strategy choice at an AxisId-preserving accumulation node."""
+
+    dot_product_strategy_id: str
+    tree_path: tuple[int, ...]
+    left_axes: tuple[AxisId, ...]
+    right_axes: tuple[AxisId, ...]
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.dot_product_strategy_id, str) or not self.dot_product_strategy_id.strip():
+            raise ValueError("dot-product node selection requires a tree strategy identity")
+        if not isinstance(self.tree_path, tuple) or any(
+            type(index) is not int or index not in (0, 1) for index in self.tree_path
+        ):
+            raise ValueError("dot-product node path must contain only binary child indices")
+        if (
+            not isinstance(self.left_axes, tuple)
+            or not self.left_axes
+            or any(not isinstance(axis, AxisId) for axis in self.left_axes)
+            or len(set(self.left_axes)) != len(self.left_axes)
+        ):
+            raise ValueError("dot-product node left axes must be a non-empty unique AxisId tuple")
+        if (
+            not isinstance(self.right_axes, tuple)
+            or not self.right_axes
+            or any(not isinstance(axis, AxisId) for axis in self.right_axes)
+            or len(set(self.right_axes)) != len(self.right_axes)
+        ):
+            raise ValueError("dot-product node right axes must be a non-empty unique AxisId tuple")
+        if set(self.left_axes).intersection(self.right_axes):
+            raise ValueError("dot-product node child axes must be disjoint")
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("dot-product node selection requires at least one candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("dot-product node selection requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("dot-product node candidate completeness must be boolean")
+
+    @property
+    def source_axes(self) -> tuple[AxisId, ...]:
+        return self.left_axes + self.right_axes
+
+
+@dataclass(frozen=True, slots=True)
+class DotProductTreeSelectionEvidence:
+    """One tree-level selection over AxisId-preserving accumulation alternatives."""
+
+    candidate_count: int
+    selected_strategy_id: str
+    candidate_generation_complete: bool
+
+    def __post_init__(self) -> None:
+        if type(self.candidate_count) is not int or self.candidate_count < 1:
+            raise ValueError("dot-product tree selection requires at least one candidate")
+        if not isinstance(self.selected_strategy_id, str) or not self.selected_strategy_id.strip():
+            raise ValueError("dot-product tree selection requires a selected strategy identity")
+        if type(self.candidate_generation_complete) is not bool:
+            raise TypeError("dot-product tree candidate completeness must be boolean")
+
+
+DotProductNodeProcedureCandidate: TypeAlias = (
+    CostedSumStrategy | CostedDeclarativeArithmeticStrategy
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CostedDotProductNodeProcedure:
+    """One priced ordinary addition strategy attached to exact source-axis subtrees."""
+
+    candidate: DotProductNodeProcedureCandidate
+    selection_evidence: DotProductNodeProcedureSelectionEvidence
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate, (
+            CostedSumStrategy, CostedDeclarativeArithmeticStrategy,
+        )):
+            raise TypeError("dot-product node procedure requires a costed sum/declarative strategy")
+        if not isinstance(self.selection_evidence, DotProductNodeProcedureSelectionEvidence):
+            raise TypeError("dot-product node procedure requires typed AxisId selection evidence")
+        if self.strategy_id != self.selection_evidence.selected_strategy_id:
+            raise ValueError("dot-product node candidate and selection identity differ")
+
+    @property
+    def strategy_id(self) -> str:
+        if isinstance(self.candidate, CostedSumStrategy):
+            return self.candidate.strategy.strategy_id
+        return self.candidate.strategy_id
+
+    @property
+    def breakdown(self) -> ArithmeticStrategyCostBreakdown:
+        return self.candidate.breakdown
+
+
+@dataclass(frozen=True, slots=True)
+class DotProductNodeProcedureRefusal:
+    """One accumulation node for which no binary addition candidate was generated."""
+
+    dot_product_strategy_id: str
+    tree_path: tuple[int, ...]
+    node: DotProductAdditionNode
+    candidate_generation: tuple[SumStrategyGenerationResult, ArithmeticStrategyGeneration]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.dot_product_strategy_id, str) or not self.dot_product_strategy_id.strip():
+            raise ValueError("dot-product node refusal requires a tree strategy identity")
+        if not isinstance(self.tree_path, tuple) or any(
+            type(index) is not int or index not in (0, 1) for index in self.tree_path
+        ):
+            raise ValueError("dot-product node refusal path must contain binary child indices")
+        if not isinstance(self.node, DotProductAdditionNode):
+            raise TypeError("dot-product node refusal requires the exact addition node")
+        if not isinstance(self.candidate_generation, tuple) or len(self.candidate_generation) != 2:
+            raise TypeError("dot-product node refusal requires both generation results")
+        sum_generation, declarative_generation = self.candidate_generation
+        if not isinstance(
+            sum_generation, (SumStrategyGenerationComplete, SumStrategyGenerationTruncated),
+        ):
+            raise TypeError("dot-product node refusal contains invalid sum generation evidence")
+        if not isinstance(
+            declarative_generation,
+            (ArithmeticStrategyGenerationComplete, ArithmeticStrategyGenerationTruncated),
+        ):
+            raise TypeError("dot-product node refusal contains invalid declarative generation evidence")
+        if sum_generation.candidates or declarative_generation.candidates:
+            raise ValueError("dot-product node refusal requires both addition families to be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class DotProductNodeProcedurePricing:
+    """All local procedure alternatives for one addition node and its exact AxisIds."""
+
+    dot_product_strategy_id: str
+    tree_path: tuple[int, ...]
+    node: DotProductAdditionNode
+    alternatives: tuple[CostedDotProductNodeProcedure, ...]
+    candidate_generation: tuple[SumStrategyGenerationResult, ArithmeticStrategyGeneration]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.dot_product_strategy_id, str) or not self.dot_product_strategy_id.strip():
+            raise ValueError("dot-product node pricing requires a tree strategy identity")
+        if not isinstance(self.tree_path, tuple) or any(
+            type(index) is not int or index not in (0, 1) for index in self.tree_path
+        ):
+            raise ValueError("dot-product node pricing path must contain binary child indices")
+        if not isinstance(self.node, DotProductAdditionNode):
+            raise TypeError("dot-product node pricing requires a typed addition node")
+        if not isinstance(self.alternatives, tuple) or not self.alternatives:
+            raise ValueError("dot-product node pricing requires at least one viable addition method")
+        if any(not isinstance(item, CostedDotProductNodeProcedure) for item in self.alternatives):
+            raise TypeError("dot-product node pricing contains an invalid method")
+        if not isinstance(self.candidate_generation, tuple) or len(self.candidate_generation) != 2:
+            raise TypeError("dot-product node pricing requires sum and declarative generation")
+        sum_generation, declarative_generation = self.candidate_generation
+        if not isinstance(
+            sum_generation, (SumStrategyGenerationComplete, SumStrategyGenerationTruncated),
+        ):
+            raise TypeError("dot-product node pricing contains invalid sum generation")
+        if not isinstance(
+            declarative_generation,
+            (ArithmeticStrategyGenerationComplete, ArithmeticStrategyGenerationTruncated),
+        ):
+            raise TypeError("dot-product node pricing contains invalid declarative generation")
+        expected_count = len(sum_generation.candidates) + len(declarative_generation.candidates)
+        if expected_count == 0:
+            raise ValueError("dot-product node pricing cannot have zero candidates")
+        expected_ids = {candidate.strategy_id for candidate in sum_generation.candidates}
+        expected_ids.update(candidate.strategy_id for candidate in declarative_generation.candidates)
+        actual_ids = {item.strategy_id for item in self.alternatives}
+        if (
+            actual_ids != expected_ids
+            or len(actual_ids) != len(self.alternatives)
+            or len(self.alternatives) != expected_count
+        ):
+            raise ValueError("dot-product node pricing must retain every generated addition method")
+        complete = (
+            isinstance(sum_generation, SumStrategyGenerationComplete)
+            and isinstance(declarative_generation, ArithmeticStrategyGenerationComplete)
+        )
+        expected_order = tuple(sorted(
+            self.alternatives,
+            key=lambda item: (item.breakdown.total.amount, item.strategy_id),
+        ))
+        if expected_order != self.alternatives:
+            raise ValueError("dot-product node methods must be cost-ranked deterministically")
+        left_axes = self.node.left.source_axes
+        right_axes = self.node.right.source_axes
+        if any(
+            item.selection_evidence.dot_product_strategy_id != self.dot_product_strategy_id
+            or item.selection_evidence.tree_path != self.tree_path
+            or item.selection_evidence.left_axes != left_axes
+            or item.selection_evidence.right_axes != right_axes
+            or item.selection_evidence.candidate_count != expected_count
+            or item.selection_evidence.candidate_generation_complete is not complete
+            for item in self.alternatives
+        ):
+            raise ValueError("dot-product node methods do not share their exact AxisId selection boundary")
+        for item in self.alternatives:
+            operands, result, source_identities = _dot_product_node_candidate_evidence(item)
+            if operands != (self.node.left_operand, self.node.right_operand):
+                raise ValueError("dot-product node method does not match its exact child operands")
+            if result != self.node.value:
+                raise ValueError("dot-product node method does not reproduce its exact scalar sum")
+            if source_identities != (
+                _dot_product_addend_identity(left_axes),
+                _dot_product_addend_identity(right_axes),
+            ):
+                raise ValueError("dot-product node method has different source AxisId provenance")
+
+    @property
+    def selected(self) -> CostedDotProductNodeProcedure:
+        return self.alternatives[0]
+
+    @property
+    def candidate_generation_complete(self) -> bool:
+        return all(isinstance(item, (
+            SumStrategyGenerationComplete, ArithmeticStrategyGenerationComplete,
+        )) for item in self.candidate_generation)
+
+
+@dataclass(frozen=True, slots=True)
+class CostedDotProductTree:
+    """One accumulation tree priced at every internal addition node."""
+
+    candidate: DotProductTreeCandidate
+    node_pricings: tuple[DotProductNodeProcedurePricing, ...]
+    selection_evidence: DotProductTreeSelectionEvidence
+    breakdown: ArithmeticStrategyCostBreakdown
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.candidate, DotProductTreeCandidate):
+            raise TypeError("costed dot-product tree requires a verified candidate")
+        if not isinstance(self.node_pricings, tuple) or any(
+            not isinstance(item, DotProductNodeProcedurePricing) for item in self.node_pricings
+        ):
+            raise TypeError("costed dot-product tree requires immutable node pricing")
+        expected_nodes = _dot_product_tree_nodes(self.candidate.root)
+        actual_nodes = tuple((item.tree_path, item.node) for item in self.node_pricings)
+        if actual_nodes != expected_nodes:
+            raise ValueError("costed dot-product tree must price every addition node exactly once")
+        if any(item.dot_product_strategy_id != self.candidate.strategy_id for item in self.node_pricings):
+            raise ValueError("dot-product node pricing belongs to a different tree candidate")
+        if not isinstance(self.selection_evidence, DotProductTreeSelectionEvidence):
+            raise TypeError("costed dot-product tree requires typed tree selection evidence")
+        if self.selection_evidence.selected_strategy_id != self.candidate.strategy_id:
+            raise ValueError("dot-product candidate and tree selection identity differ")
+        if self.selection_evidence.candidate_generation_complete and any(
+            not item.candidate_generation_complete for item in self.node_pricings
+        ):
+            raise ValueError("complete dot-product tree selection contains incomplete node generation")
+        if not isinstance(self.breakdown, ArithmeticStrategyCostBreakdown):
+            raise TypeError("costed dot-product tree requires an arithmetic strategy breakdown")
+
+    @property
+    def strategy_id(self) -> str:
+        return self.candidate.strategy_id
+
+
+def _dot_product_addend_identity(axes: tuple[AxisId, ...]) -> SumAddendIdentity:
+    return SumAddendIdentity("dot-axes:" + ",".join(str(axis.value) for axis in axes))
+
+
+def _dot_product_node_candidate_evidence(
+    candidate: CostedDotProductNodeProcedure,
+) -> tuple[
+    tuple[int, int],
+    int,
+    tuple[SumAddendIdentity, SumAddendIdentity],
+]:
+    if isinstance(candidate.candidate, CostedSumStrategy):
+        strategy = candidate.candidate.strategy
+        if not isinstance(strategy, SumStrategyPlan) or len(strategy.source_addends) != 2:
+            raise TypeError("dot-product node requires a binary SumStrategyPlan")
+        return (
+            tuple(addend.value for addend in strategy.source_addends),  # type: ignore[return-value]
+            strategy.result,
+            tuple(addend.identity for addend in strategy.source_addends),  # type: ignore[return-value]
+        )
+    witness = candidate.candidate.candidate.witness
+    if len(witness.bindings) != 2:
+        raise ValueError("dot-product declarative addition witness must bind exactly two source axes")
+    return (
+        (witness.bindings[0].value, witness.bindings[1].value),
+        witness.result,
+        (
+            _dot_product_addend_identity(candidate.selection_evidence.left_axes),
+            _dot_product_addend_identity(candidate.selection_evidence.right_axes),
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class MultiplicationStrategyRankingComplete:
     ranked: tuple[CostedMultiplicationProcedure, ...]
 
@@ -854,6 +1161,81 @@ def _product_tree_working_memory_footprint(
         tree_intermediates + procedure_intermediates,
         peak(root, (), 0),
     )
+
+
+def price_dot_product_tree_candidate(
+    candidate: DotProductTreeCandidate,
+    node_pricings: tuple[DotProductNodeProcedurePricing, ...],
+    cost_model: ArithmeticStrategyCostModel,
+    selection_evidence: DotProductTreeSelectionEvidence,
+) -> CostedDotProductTree:
+    """Aggregate every selected binary addition method and one tree-level choice."""
+    if not isinstance(candidate, DotProductTreeCandidate):
+        raise TypeError("dot-product tree pricing requires a DotProductTreeCandidate")
+    if not isinstance(node_pricings, tuple):
+        raise TypeError("dot-product node pricing must be immutable")
+    if not isinstance(selection_evidence, DotProductTreeSelectionEvidence):
+        raise TypeError("dot-product tree pricing requires typed selection evidence")
+    _validate_strategy_cost_model(cost_model)
+    if any(item.dot_product_strategy_id != candidate.strategy_id for item in node_pricings):
+        raise ValueError("dot-product node pricing belongs to a different tree candidate")
+    if tuple((item.tree_path, item.node) for item in node_pricings) != _dot_product_tree_nodes(candidate.root):
+        raise ValueError("dot-product pricing must cover every internal addition node")
+
+    selected = tuple(item.selected.breakdown for item in node_pricings)
+    retrieval = sum((item.retrieval for item in selected), Cost.parse(0))
+    procedure_execution = sum((item.procedure_execution for item in selected), Cost.parse(0))
+    recognition = sum((item.recognition for item in selected), Cost.parse(0))
+    selection = sum((item.selection for item in selected), Cost.parse(0))
+    reorganization = sum((item.reorganization for item in selected), Cost.parse(0))
+    working_memory = sum((item.working_memory for item in selected), Cost.parse(0))
+    working_memory += cost_model.working_memory_cost(
+        _dot_product_tree_working_memory_footprint(candidate.root),
+    )
+    return CostedDotProductTree(
+        candidate,
+        node_pricings,
+        selection_evidence,
+        ArithmeticStrategyCostBreakdown(
+            retrieval,
+            procedure_execution,
+            recognition,
+            selection + cost_model.selection_cost(selection_evidence),
+            reorganization + cost_model.reorganization_cost(candidate.reorganization),
+            working_memory,
+        ),
+    )
+
+
+def _dot_product_tree_nodes(
+    root: DotProductEvaluationNode,
+    tree_path: tuple[int, ...] = (),
+) -> tuple[tuple[tuple[int, ...], DotProductAdditionNode], ...]:
+    if isinstance(root, DotProductTermLeaf):
+        return ()
+    if not isinstance(root, DotProductAdditionNode):
+        raise TypeError("dot-product tree contains an unsupported node")
+    return (
+        _dot_product_tree_nodes(root.left, tree_path + (0,))
+        + _dot_product_tree_nodes(root.right, tree_path + (1,))
+        + ((tree_path, root),)
+    )
+
+
+def _dot_product_tree_working_memory_footprint(
+    root: DotProductEvaluationNode,
+) -> WorkingMemoryFootprint:
+    nodes = _dot_product_tree_nodes(root)
+
+    def peak(node: DotProductEvaluationNode, *, is_root: bool) -> int:
+        if isinstance(node, DotProductTermLeaf):
+            return 0
+        left_peak = peak(node.left, is_root=False)
+        right_peak = peak(node.right, is_root=False)
+        left_result_live = int(isinstance(node.left, DotProductAdditionNode))
+        return max(left_peak, left_result_live + right_peak, int(not is_root))
+
+    return WorkingMemoryFootprint(max(0, len(nodes) - 1), peak(root, is_root=True))
 
 
 def price_declarative_arithmetic_strategy(
