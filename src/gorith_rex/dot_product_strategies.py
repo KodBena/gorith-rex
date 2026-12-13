@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TypeAlias
+from typing import TypeAlias, assert_never
 
 from .domain import AxisId
 
@@ -393,3 +393,17 @@ def _validate_generation(
         total_pairs = len(source_terms) * (len(source_terms) - 1) // 2
         if pairs_examined > total_pairs:
             raise ValueError("dot-product pair-probe count exceeds its source-axis pair family")
+
+
+
+def _tree_identity(node: DotProductEvaluationNode) -> str:
+    """Fold the closed AxisId-labelled tree into a stable structural identity."""
+    if isinstance(node, DotProductTermLeaf):
+        term = node.term
+        return (
+            f"axis:{term.axis.value}"
+            f"({term.left_factor}*{term.right_factor})"
+        )
+    if isinstance(node, DotProductAdditionNode):
+        return f"add({_tree_identity(node.left)},{_tree_identity(node.right)})"
+    assert_never(node)
