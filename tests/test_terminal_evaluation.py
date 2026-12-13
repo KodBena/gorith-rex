@@ -752,7 +752,7 @@ def test_dot_product_terminal_tree_preserves_axis_pairing_and_prices_actual_sums
         )
 
 
-def test_dot_product_shift_adjustments_keep_side_and_axis_operation_sites() -> None
+def test_dot_product_shift_adjustments_keep_side_and_axis_operation_sites() -> None:
     left = ShiftedVector(Vector((
         VectorComponent(AxisId(4), 2),
         VectorComponent(AxisId(8), 4),
