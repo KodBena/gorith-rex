@@ -37,6 +37,10 @@ from .costs import (
     load_cost_profile,
     load_default_cost_profile,
 )
+from .decimal_concatenation import (
+    DecimalConcatenationTrace,
+    DecimalConcatenationWidth,
+)
 from .decimal_shift import (
     DecimalShiftDirection,
     DecimalShiftPlaces,
@@ -569,6 +573,8 @@ __all__ = [
     "ColumnAdditionTrace",
     "ColumnSubtractionColumn",
     "ColumnSubtractionTrace",
+    "DecimalConcatenationTrace",
+    "DecimalConcatenationWidth",
     "DecimalShiftDirection",
     "DecimalShiftPlaces",
     "DecimalShiftTrace",
