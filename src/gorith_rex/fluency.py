@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -920,6 +920,11 @@ class DecimalShiftPlaces:
             )
 
 
+def _decimal_power_of_ten(places: int) -> int:
+    """Return a bounded exact integer power through an explicit typing boundary."""
+    return cast(int, 10 ** places)
+
+
 def _decimal_shift_result(source_value: int, places: DecimalShiftPlaces) -> int:
     if type(source_value) is not int:
         raise TypeError("decimal shift source must be an exact integer")
@@ -931,9 +936,10 @@ def _decimal_shift_result(source_value: int, places: DecimalShiftPlaces) -> int:
             f"{MAX_DECIMAL_SHIFT_INPUT_DIGITS} magnitude digits"
         )
     if places.value > 0:
-        return source_value * (10 ** places.value)
+        factor = _decimal_power_of_ten(places.value)
+        return source_value * factor
     if places.value < 0:
-        divisor = 10 ** (-places.value)
+        divisor = _decimal_power_of_ten(-places.value)
         if source_value % divisor != 0:
             raise ValueError(
                 "right decimal shift requires exact divisibility by "
