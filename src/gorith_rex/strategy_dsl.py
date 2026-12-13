@@ -8,6 +8,7 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 
+from .fluency import SignedSubtractionBranch
 from .strategy_catalogue import (
     AdditionCarryCountGuard,
     AllOfArithmeticGuards,
@@ -38,7 +39,6 @@ from .strategy_catalogue import (
     OperandParityGuard,
     ArithmeticParity,
     SubtractionBorrowCountGuard,
-    SignedSubtractionBranch,
     SignedSubtractionBranchGuard,
 )
 
