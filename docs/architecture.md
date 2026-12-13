@@ -291,7 +291,7 @@ A rule declaration contains:
   signed-subtraction magnitude-branch, and conjunction forms);
 - a closed `ArithmeticProcedureTemplate` whose leaves are bound operands or
   exact integer constants and whose internal nodes are exact arithmetic
-  operations; and
+  operations, including the bounded unary decimal shift introduced in DSL v3; and
 - no host-language callback, source fragment, parser expression, or evaluated
   code.
 
@@ -343,11 +343,13 @@ inspection is bounded at 256 and generated candidates at 256 (default 64).
 The result distinguishes complete generation from truncation and retains
 typed rejection and truncation reasons. Stage 0 establishes semantics and
 type contracts before syntax. Stage 2 adds `parse_arithmetic_strategy_toml`,
-a bounded UTF-8 TOML boundary with format versions 1 and 2. Version 1 retains
-the original closed algebra; version 2 adds the signed-subtraction branch
-guard. Decimal shifts are currently exact expression/cost primitives, not yet
-available as user-authored procedure-template nodes; a later format version
-must introduce that constructor explicitly. The parser accepts at most 64 KiB,
+a bounded UTF-8 TOML boundary with format versions 1, 2, and 3. Version 1
+retains the original closed algebra; version 2 adds the signed-subtraction
+branch guard; version 3 adds the unary `decimal_shift` procedure-template node
+with typed signed places bounded to ±64. The node contributes to the existing
+128-node / 32-depth template budget, materializes to the exact `DecimalShift`
+expression, and remains distinguishable in the primitive-operation witness.
+Versions 1 and 2 explicitly refuse this node. The parser accepts at most 64 KiB,
 256 rules and repertoire entries, 4096 combined guard and template nodes,
 guard depth 16, and template depth 32. Every table has an exact key set;
 unsupported guards, operators, keys, malformed fields, and unresolved
@@ -358,9 +360,12 @@ the separately canonicalized repertoire. A bounded two-digit make-next-ten
 compensation rule demonstrates that the existing template algebra can express
 (a+1)+(b-1) with explicit digit/domain guards and exact intermediate replay.
 This is one binary user-declared instance, not a general compensation tree or
-new cost primitive. The initial template algebra remains intentionally small;
-additional operations, stateful digit transducers, wider source patterns, and
-candidate families require separately verified typed extensions.
+new cost primitive. The v3 decimal-shift node permits a bounded declarative
+procedure to retain an exact shift step; it does not supply empirical evidence
+that the represented method is familiar or fluent for a particular person.
+The template algebra remains intentionally small; other operations, stateful
+digit transducers, wider source patterns, and candidate families require
+separately verified typed extensions.
 
 The Stage 2 feature-guard extension adds the immutable
 ArithmeticDigitWidth bound (1–64 decimal digits) and the immutable

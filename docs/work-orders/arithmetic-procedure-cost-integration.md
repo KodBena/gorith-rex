@@ -1,6 +1,6 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: Stages 0 and 1 complete and merged; Stage 2 in progress. The typed digit/carry/borrow and signed-subtraction branch features, exact decimal-shift expression/primitive, bounded TOML v1/v2 parser, bounded sum/product trees, and bounded AxisId-preserving dot-product terminal integration are implemented on the active Stage 2 branch. Decimal-shift procedure-template syntax remains outstanding; further corpus semantics remain open. Stages 3–6 are blocked/not started.
+Status: Stages 0 and 1 complete and merged; Stage 2 in progress. The typed digit/carry/borrow and signed-subtraction branch features, exact decimal-shift expression/primitive, bounded TOML v1/v2/v3 parser, bounded sum/product trees, and bounded AxisId-preserving dot-product terminal integration are implemented on the active Stage 2 branch. The v3 decimal-shift template is bounded and replayable; further corpus semantics remain open. Stages 3–6 are blocked/not started.
 Programme tracker: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
 Next implementation stage: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22)  
 Completed implementation: [gorith-rex PR #21](https://github.com/KodBena/gorith-rex/pull/21), merged to `main` at `263ce38572a24e8c7ea0022bbc62d36171748a95`  
@@ -254,18 +254,29 @@ The existing outgoing-borrow guard remains restricted to non-negative
 minuend-at-least-subtrahend subtraction. Exhaustive signed two-digit reference
 tests cover all ordered operand pairs and the branch distinction.
 
-The bounded TOML parser/elaborator supports format versions 1 and 2. Version 1
-retains its previous closed syntax; version 2 adds the signed-subtraction
-branch guard. Both produce immutable `ArithmeticStrategyDocument` values
-containing a catalogue and separately canonicalized repertoire, resolve every
-available rule/version, and reject unsupported syntax or over-budget
-documents. Neither evaluates host-language expressions. Decimal shifts now
-have a separate exact trace, expression constructor, primitive-operation
-witness, provisional profile price, evaluation-plan node, and terminal fallback.
+The bounded TOML parser/elaborator supports format versions 1, 2, and 3.
+Version 1 retains its original closed syntax; version 2 adds the
+signed-subtraction branch guard; version 3 adds the unary `decimal_shift`
+procedure-template node. All versions produce immutable
+`ArithmeticStrategyDocument` values containing a catalogue and separately
+canonicalized repertoire, resolve every available rule/version, and reject
+unsupported syntax or over-budget documents. None evaluates host-language
+expressions. Decimal shifts have a separate exact trace, expression
+constructor, primitive-operation witness, provisional profile price,
+evaluation-plan node, and terminal fallback. The format-v3 template retains
+the exact signed place count and is materialized to the same `DecimalShift`
+expression, so the existing replay and costing contracts remain authoritative.
 The primitive profile schema is version 2 because every complete profile must
-price the new operation. Decimal-shift procedure templates are not yet part of
-the DSL and will require a later format version; concatenation, cache state,
-and other unsupported semantics remain refused.
+price the new operation. Concatenation, cache state, and other unsupported
+semantics remain refused.
+
+The v3 parser tests also verify a bounded decimal-shift procedure: for the
+multiplication source `factor × 20`, the template evaluates `factor × 2`
+then shifts left one decimal place. Its multiplier guard requires exactly the
+two-digit value 20; a nearby value such as 21 is refused. The witness retains
+separate multiplication and decimal-shift operations and exactly replays the
+source result. This is a bounded declarative example, not empirical evidence
+of user fluency or a new calibrated coefficient.
 
 The parser tests also verify a narrowly guarded, two-digit "make the first
 addend the next ten" compensation rule: (39 + 1) + (28 - 1) = 67. Its

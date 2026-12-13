@@ -8,6 +8,7 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 
+from .decimal_shift import DecimalShiftPlaces
 from .fluency import SignedSubtractionBranch
 from .strategy_catalogue import (
     AdditionCarryCountGuard,
@@ -30,6 +31,7 @@ from .strategy_catalogue import (
     ArithmeticStrategyRuleVersion,
     ArithmeticTemplateApply,
     ArithmeticTemplateConstant,
+    ArithmeticTemplateDecimalShift,
     ArithmeticTemplateOperator,
     BoundOperandReference,
     ExactDivisibilityGuard,
@@ -137,7 +139,7 @@ def _elaborate_document(value: object) -> ArithmeticStrategyDocument:
         "document",
     )
     version = _read_integer(root, "format_version", "document", 1, _MAX_VERSION)
-    if version not in (1, 2):
+    if version not in (1, 2, 3):
         raise ArithmeticStrategyDslError("unsupported strategy document format version")
 
     rule_values = _as_array(root["rules"], "document.rules")
@@ -208,7 +210,7 @@ def _parse_rule(
         table["guard"], budget, 1, f"{context}.guard", format_version,
     )
     procedure_node = _parse_procedure_node(
-        table["procedure"], budget, 1, f"{context}.procedure",
+        table["procedure"], budget, 1, f"{context}.procedure", format_version,
     )
     return ArithmeticStrategyRule(
         rule_id,
@@ -392,6 +394,7 @@ def _parse_procedure_node(
     budget: _ParseBudget,
     depth: int,
     context: str,
+    format_version: int,
 ) -> ArithmeticProcedureTemplateNode:
     budget.consume(depth, _MAX_TEMPLATE_DEPTH, context)
     table = _as_table(value, context)
@@ -407,6 +410,19 @@ def _parse_procedure_node(
         return ArithmeticTemplateConstant(
             _read_integer(table, "value", context, -(2**63), 2**63 - 1),
         )
+    if kind == "decimal_shift":
+        if format_version < 3:
+            raise ArithmeticStrategyDslError(
+                f"{context}.kind 'decimal_shift' requires format_version 3"
+            )
+        _require_exact_keys(table, ("kind", "operand", "places"), context)
+        places = DecimalShiftPlaces(
+            _read_integer(table, "places", context, -64, 64),
+        )
+        operand = _parse_procedure_node(
+            table["operand"], budget, depth + 1, f"{context}.operand", format_version,
+        )
+        return ArithmeticTemplateDecimalShift(operand, places)
     if kind == "apply":
         _require_exact_keys(table, ("kind", "operator", "left", "right"), context)
         operator_value = _read_string(table, "operator", context, 32)
@@ -419,10 +435,10 @@ def _parse_procedure_node(
         return ArithmeticTemplateApply(
             operator,
             _parse_procedure_node(
-                table["left"], budget, depth + 1, f"{context}.left",
+                table["left"], budget, depth + 1, f"{context}.left", format_version,
             ),
             _parse_procedure_node(
-                table["right"], budget, depth + 1, f"{context}.right",
+                table["right"], budget, depth + 1, f"{context}.right", format_version,
             ),
         )
     raise ArithmeticStrategyDslError(f"{context}.kind '{kind}' is unsupported")

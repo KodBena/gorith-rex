@@ -14,7 +14,7 @@ semantic or cognitive distinction remains unspecified.
 
 | Proposal | Source shape / arity | Domain and total guard | Semantics and exact witness | Cost evidence | Resource bound | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Decimal shifts | Unary exact-integer operand and signed decimal-place count | Source magnitude at most 64 digits; places in [-64, 64]; right shifts require exact divisibility; negative values preserve sign; left results bounded to 128 digits | `DecimalShiftTrace` and first-class `DecimalShift` expression preserve direction/places and replay exact integer results. `expression_operations` emits a distinct `PrimitiveKind.DECIMAL_SHIFT`; `EvaluationDecimalShift` preserves it in pending evaluation. Terminal evaluation retains a typed primitive fallback. Decimal-shift procedure templates are not yet admitted by the DSL. | Separate provisional relative weight 0.1, reflecting a qualitative near-free prior only; no empirical or person-specific cost evidence | 64 source digits, ±64 places, 128 result digits | Ambiguous / partial: exact expression and cost primitive supported; declarative strategy procedure remains outstanding |
+| Decimal shifts | Unary exact-integer operand and signed decimal-place count | Source magnitude at most 64 digits; places in [-64, 64]; right shifts require exact divisibility; negative values preserve sign; left results bounded to 128 digits | `DecimalShiftTrace` and first-class `DecimalShift` expression preserve direction/places and replay exact integer results. `expression_operations` emits a distinct `PrimitiveKind.DECIMAL_SHIFT`; `EvaluationDecimalShift` preserves it in pending evaluation. TOML v3 admits a unary `decimal_shift` template node with exact signed places; bounded example guards multiplier exactly 20 and replays `(factor × 2) << 1 place`. | Separate provisional relative weight 0.1, reflecting a qualitative near-free prior only; no empirical or person-specific cost evidence | 64 source digits, ±64 places, 128 result digits; template counts against 128-node / 32-depth budget | Supported for exact semantics and the bounded v3 declarative procedure; not empirically calibrated for user fluency |
 | Width-guarded concatenation | Ordered prefix, suffix, and suffix width | Non-negative blocks and 0 <= suffix < 10**width | No concatenation primitive, width witness, or replay contract | No concatenation evidence | No declared width bound | Unsupported |
 | Halving | Unary operand or binary derived step | Exact half requires evenness; odd case must be refused or distinct | ExactQuotient and parity/divisibility guards can express exact integer result; no half primitive or strategy trace | No distinct half cost | Existing template node/depth bound | Ambiguous |
 | Doubling | Unary operand or binary derived step | Integer domain must be explicit | Existing multiplication/addition procedures can replay derived doubling; a DSL multiplication by two is not a distinct cognitive doubling primitive | Existing procedure trace only | Existing template/candidate bounds | Ambiguous |
@@ -68,7 +68,11 @@ evaluator uses a typed fallback until the declarative strategy DSL gains a
 shift template node. The default profile's 0.1 shift weight is a provisional
 qualitative prior, not empirical or person-specific evidence. The custom
 primitive profile schema is now version 2; legacy profiles must be explicitly
-migrated rather than silently assigning an uncalibrated cost.
+migrated rather than silently assigning an uncalibrated cost. TOML format v3
+now admits a closed unary decimal-shift template node with typed places,
+bounded by the existing template limits. Versions 1 and 2 refuse that node.
+The bounded multiplier-20 example is exactly replayable, but it does not
+establish that a person uses the procedure or has a measured shift cost.
 
 Signed subtraction has a separate `SignedColumnSubtractionTrace`. Opposite
 nonzero signs select exact magnitude addition; all other sign combinations
@@ -90,9 +94,9 @@ Before adding a strategy family, define its typed source pattern, total guard,
 operation/state algebra, replay witness, cost ownership, and generation bound.
 Signed subtraction is now represented by its separate exact trace and branch
 guard; explicit borrow-mutating techniques beyond the current conventional
-column trace remain unsupported. Decimal shifts are now exact expression and
-primitive-cost semantics; the next shift task is the versioned declarative
-procedure-template node. Then add width-safe concatenation primitives. Add explicit cache state before
+column trace remain unsupported. Decimal shifts now include a bounded v3
+declarative procedure-template node; next add width-safe concatenation
+primitives. Add explicit cache state before
 admitting sparse-cache reuse. A working-memory DSL feature should be defined
 against source-identified evaluation trees, without conflating the existing
 candidate-local WorkingMemoryFootprint with plan-wide liveness. Extend the bounded parser/elaborator only after any additional semantic

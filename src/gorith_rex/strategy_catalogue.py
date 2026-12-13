@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import TypeAlias, Union
 
 from .costs import PrimitiveOperation, expression_operations
+from .decimal_shift import DecimalShiftPlaces
 from .fluency import (
     ColumnAdditionTrace,
     ColumnSubtractionTrace,
@@ -18,6 +19,7 @@ from .fluency import (
     SignedSubtractionBranch,
 )
 from .domain import (
+    DecimalShift,
     Difference,
     ExactQuotient,
     Expression,
@@ -388,17 +390,39 @@ class ArithmeticTemplateApply:
         if not isinstance(self.operator, ArithmeticTemplateOperator):
             raise TypeError("template application requires an ArithmeticTemplateOperator")
         if not isinstance(self.left, (
-            BoundOperandReference, ArithmeticTemplateConstant, ArithmeticTemplateApply,
+            BoundOperandReference, ArithmeticTemplateConstant,
+            ArithmeticTemplateApply, ArithmeticTemplateDecimalShift,
         )):
             raise TypeError("template left operand is not a closed template node")
         if not isinstance(self.right, (
-            BoundOperandReference, ArithmeticTemplateConstant, ArithmeticTemplateApply,
+            BoundOperandReference, ArithmeticTemplateConstant,
+            ArithmeticTemplateApply, ArithmeticTemplateDecimalShift,
         )):
             raise TypeError("template right operand is not a closed template node")
 
 
+@dataclass(frozen=True, slots=True)
+class ArithmeticTemplateDecimalShift:
+    """Apply one exact signed decimal-place shift to a closed template operand."""
+
+    operand: ArithmeticProcedureTemplateNode
+    places: DecimalShiftPlaces
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.operand, (
+            BoundOperandReference, ArithmeticTemplateConstant,
+            ArithmeticTemplateApply, ArithmeticTemplateDecimalShift,
+        )):
+            raise TypeError("decimal-shift template operand is not a closed template node")
+        if not isinstance(self.places, DecimalShiftPlaces):
+            raise TypeError("decimal-shift template requires DecimalShiftPlaces")
+
+
 ArithmeticProcedureTemplateNode: TypeAlias = (
-    BoundOperandReference | ArithmeticTemplateConstant | ArithmeticTemplateApply
+    BoundOperandReference
+    | ArithmeticTemplateConstant
+    | ArithmeticTemplateApply
+    | ArithmeticTemplateDecimalShift
 )
 
 
@@ -410,7 +434,8 @@ class ArithmeticProcedureTemplate:
 
     def __post_init__(self) -> None:
         if not isinstance(self.result, (
-            BoundOperandReference, ArithmeticTemplateConstant, ArithmeticTemplateApply,
+            BoundOperandReference, ArithmeticTemplateConstant,
+            ArithmeticTemplateApply, ArithmeticTemplateDecimalShift,
         )):
             raise TypeError("procedure template requires a closed expression node")
         node_count, depth = _template_shape(self.result)
@@ -941,6 +966,10 @@ def _materialize(
         return IntegerLiteral(values[node.binding])
     if isinstance(node, ArithmeticTemplateConstant):
         return IntegerLiteral(node.value)
+    if isinstance(node, ArithmeticTemplateDecimalShift):
+        return DecimalShift(_materialize(node.operand, values), node.places)
+    if not isinstance(node, ArithmeticTemplateApply):
+        raise TypeError(f"unsupported arithmetic template node: {type(node).__name__}")
     left = _materialize(node.left, values)
     right = _materialize(node.right, values)
     if node.operator is ArithmeticTemplateOperator.ADDITION:
@@ -963,6 +992,11 @@ def _expression_operation_trace(
 def _template_shape(node: ArithmeticProcedureTemplateNode) -> tuple[int, int]:
     if isinstance(node, (BoundOperandReference, ArithmeticTemplateConstant)):
         return 1, 1
+    if isinstance(node, ArithmeticTemplateDecimalShift):
+        operand_count, operand_depth = _template_shape(node.operand)
+        return 1 + operand_count, 1 + operand_depth
+    if not isinstance(node, ArithmeticTemplateApply):
+        raise TypeError(f"unsupported arithmetic template node: {type(node).__name__}")
     left_count, left_depth = _template_shape(node.left)
     right_count, right_depth = _template_shape(node.right)
     return 1 + left_count + right_count, 1 + max(left_depth, right_depth)
@@ -973,6 +1007,10 @@ def _template_bindings(node: ArithmeticProcedureTemplateNode) -> set[ArithmeticB
         return {node.binding}
     if isinstance(node, ArithmeticTemplateConstant):
         return set()
+    if isinstance(node, ArithmeticTemplateDecimalShift):
+        return _template_bindings(node.operand)
+    if not isinstance(node, ArithmeticTemplateApply):
+        raise TypeError(f"unsupported arithmetic template node: {type(node).__name__}")
     return _template_bindings(node.left) | _template_bindings(node.right)
 
 

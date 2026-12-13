@@ -11,7 +11,10 @@ from gorith_rex import (
     ArithmeticStrategyDocument,
     ArithmeticStrategyDslError,
     ArithmeticStrategyGenerationComplete,
+    ArithmeticTemplateApply,
+    ArithmeticTemplateDecimalShift,
     ArithmeticTemplateOperator,
+    PrimitiveKind,
     ExactDivisibilityGuard,
     OperandDigitAtPositionGuard,
     OperandDigitCountGuard,
@@ -123,7 +126,7 @@ def test_toml_parser_rejects_malformed_or_unsupported_documents() -> None:
     with pytest.raises(ArithmeticStrategyDslError, match="invalid or over-nested strategy TOML"):
         parse_arithmetic_strategy_toml("format_version = [")
     with pytest.raises(ArithmeticStrategyDslError, match="unsupported strategy document format version"):
-        parse_arithmetic_strategy_toml(_DOCUMENT.replace("format_version = 1", "format_version = 3"))
+        parse_arithmetic_strategy_toml(_DOCUMENT.replace("format_version = 1", "format_version = 4"))
     with pytest.raises(ArithmeticStrategyDslError, match="unsupported fields"):
         parse_arithmetic_strategy_toml(_DOCUMENT.replace(
             "format_version = 1", 'format_version = 1\nexecute = "not-allowed"',
@@ -328,3 +331,77 @@ def test_format_v1_refuses_signed_subtraction_branch_guard() -> None:
     v1_document = _SIGNED_SUBTRACTION_V2_DOCUMENT.replace("format_version = 2", "format_version = 1")
     with pytest.raises(ArithmeticStrategyDslError, match="requires format_version 2"):
         parse_arithmetic_strategy_toml(v1_document)
+
+
+
+_DECIMAL_SHIFT_V3_DOCUMENT = """
+format_version = 3
+
+[[rules]]
+id = "user.multiplication.decimal-shift-twenty"
+version = 1
+operation = "multiplication"
+left_binding = "factor"
+right_binding = "multiplier"
+guard = { kind = "all_of", guards = [
+  { kind = "domain", binding = "multiplier", domain = "non_negative" },
+  { kind = "digit_count", binding = "multiplier", expected_digits = 2, max_operand_digits = 2 },
+  { kind = "digit_at_position", binding = "multiplier", position = 1, expected_digit = 2, max_operand_digits = 2 },
+  { kind = "digit_at_position", binding = "multiplier", position = 0, expected_digit = 0, max_operand_digits = 2 }
+] }
+procedure = { kind = "decimal_shift", places = 1, operand = { kind = "apply", operator = "multiplication", left = { kind = "binding", name = "factor" }, right = { kind = "constant", value = 2 } } }
+
+[repertoire]
+available = [
+  { id = "user.multiplication.decimal-shift-twenty", version = 1 },
+]
+"""
+
+
+def test_format_v3_parses_and_replays_a_bounded_decimal_shift_procedure() -> None:
+    document = parse_arithmetic_strategy_toml(_DECIMAL_SHIFT_V3_DOCUMENT)
+    rule = document.catalogue.resolve(document.repertoire.available_rules[0])
+    assert isinstance(rule.procedure.result, ArithmeticTemplateDecimalShift)
+    assert rule.procedure.result.places.value == 1
+    assert isinstance(rule.procedure.result.operand, ArithmeticTemplateApply)
+    assert rule.procedure.result.operand.operator is ArithmeticTemplateOperator.MULTIPLICATION
+
+    generated = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.MULTIPLICATION,
+        -7,
+        20,
+    )
+    assert isinstance(generated, ArithmeticStrategyGenerationComplete)
+    assert len(generated.candidates) == 1
+    witness = generated.candidates[0].witness
+    assert witness.result == witness.replay() == -140
+    assert tuple(operation.kind for operation in witness.operations) == (
+        PrimitiveKind.MULTIPLICATION,
+        PrimitiveKind.DECIMAL_SHIFT,
+    )
+    assert tuple(operation.operands for operation in witness.operations) == (
+        (-7, 2),
+        (-14, 1),
+    )
+
+    refused = generate_arithmetic_strategy_candidates(
+        document.catalogue,
+        document.repertoire,
+        ArithmeticOperationKind.MULTIPLICATION,
+        7,
+        21,
+    )
+    assert isinstance(refused, ArithmeticStrategyGenerationComplete)
+    assert refused.candidates == ()
+
+
+@pytest.mark.parametrize("legacy_version", (1, 2))
+def test_legacy_dsl_versions_refuse_decimal_shift_template_nodes(legacy_version: int) -> None:
+    legacy_document = _DECIMAL_SHIFT_V3_DOCUMENT.replace(
+        "format_version = 3",
+        f"format_version = {legacy_version}",
+    )
+    with pytest.raises(ArithmeticStrategyDslError, match="requires format_version 3"):
+        parse_arithmetic_strategy_toml(legacy_document)
