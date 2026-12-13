@@ -1,6 +1,6 @@
 # Work order: compose arithmetic procedures with tree-sensitive terminal cost
 
-Status: Stages 0 and 1 complete and merged; Stage 2 is next (not started); Stages 3–6 not started  
+Status: Stages 0 and 1 complete and merged; Stage 2 in progress (typed digit-feature guards and corpus audit); parser and reduction-tree expansion remain outstanding; Stages 3–6 not started  
 Programme tracker: [gorith-rex#10](https://github.com/KodBena/gorith-rex/issues/10)  
 Next implementation stage: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22)  
 Completed implementation: [gorith-rex PR #21](https://github.com/KodBena/gorith-rex/pull/21), merged to `main` at `263ce38572a24e8c7ea0022bbc62d36171748a95`  
@@ -223,6 +223,16 @@ Acceptance criteria:
 - Existing local CostModel implementations retain explicitly specified behavior; no model is silently treated as having a person profile it does not possess.
 
 ### Stage 2 — implement and broaden the declarative rule catalogue and reduction trees
+
+**Current progress on feat/22-broaden-arithmetic-strategies-and-reduction-trees:** the initial corpus-to-semantics audit is recorded in
+[`docs/work-orders/arithmetic-strategy-corpus-audit.md`](arithmetic-strategy-corpus-audit.md).
+The first typed semantic slice adds bounded digit-count, digit-position, and
+addition outgoing-carry-count guards to the closed declarative guard algebra.
+These are width-checked candidate-admission predicates; the carry guard reuses
+`ColumnAdditionTrace` and is valid only for addition source patterns. They do
+not add a carry-execution procedure, parser, new cost coefficient, or
+reduction-tree family. Exhaustive small-domain tests cover the feature
+semantics. The parser and sum/product/dot expansion remain outstanding.
 
 **Active work package: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22).** This stage is intentionally broad; keep one implementation branch and make progress in independently reviewable, type-checking/tested slices. Read both [issue #20's original body](https://github.com/KodBena/gorith-rex/issues/20) (the DSL motivation and submitted technique corpus) and its [final Stage 0–1 handoff comment](https://github.com/KodBena/gorith-rex/issues/20#issuecomment-7662099912) (what was implemented, review hardening, and next-stage sequencing). They are context, not the active assignment.
 

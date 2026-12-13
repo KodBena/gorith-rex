@@ -4,8 +4,12 @@ from dataclasses import replace
 
 import pytest
 
+from gorith_rex.strategy_catalogue import _guard_holds
+
 from gorith_rex import (
+    AdditionCarryCountGuard,
     AllOfArithmeticGuards,
+    ArithmeticDigitWidth,
     AlwaysApplicable,
     ArithmeticBindingName,
     ArithmeticIntegerDomain,
@@ -31,6 +35,8 @@ from gorith_rex import (
     ArithmeticSourcePattern,
     BoundOperandReference,
     ExactDivisibilityGuard,
+    OperandDigitAtPositionGuard,
+    OperandDigitCountGuard,
     OperandDomainGuard,
     OperandParityGuard,
     ArithmeticParity,
@@ -347,3 +353,139 @@ def test_catalogue_and_repertoire_reject_duplicate_rule_identities() -> None:
         ArithmeticStrategyCatalogue((rule, rule))
     with pytest.raises(ValueError, match="duplicate rule references"):
         ArithmeticStrategyRepertoire((rule.reference, rule.reference))
+
+
+
+def _addition_rule(guard: ArithmeticStrategyGuard) -> ArithmeticStrategyRule:
+    left = ArithmeticBindingName("left")
+    right = ArithmeticBindingName("right")
+    result = ArithmeticTemplateApply(
+        ArithmeticTemplateOperator.ADDITION,
+        BoundOperandReference(left),
+        BoundOperandReference(right),
+    )
+    return ArithmeticStrategyRule(
+        ArithmeticStrategyRuleId("user.addition.feature-guard"),
+        ArithmeticStrategyRuleVersion(1),
+        ArithmeticSourcePattern(ArithmeticOperationKind.ADDITION, left, right),
+        guard,
+        ArithmeticProcedureTemplate(result),
+    )
+
+
+def test_arithmetic_digit_width_is_a_bounded_positive_type() -> None:
+    assert ArithmeticDigitWidth(1).value == 1
+    assert ArithmeticDigitWidth(64).value == 64
+    with pytest.raises(ValueError, match="between 1 and 64"):
+        ArithmeticDigitWidth(0)
+    with pytest.raises(ValueError, match="between 1 and 64"):
+        ArithmeticDigitWidth(65)
+    with pytest.raises(ValueError, match="between 1 and 64"):
+        ArithmeticDigitWidth(True)
+
+
+def test_digit_count_guard_matches_signed_magnitudes_exhaustively() -> None:
+    binding = ArithmeticBindingName("x")
+    width = ArithmeticDigitWidth(4)
+    for value in range(-9999, 10000):
+        expected_digits = len(str(abs(value)))
+        matching = OperandDigitCountGuard(binding, expected_digits, width)
+        non_matching = OperandDigitCountGuard(
+            binding,
+            1 if expected_digits != 1 else 2,
+            width,
+        )
+        values = {binding: value}
+        assert _guard_holds(matching, values)
+        assert not _guard_holds(non_matching, values)
+
+    over_width = OperandDigitCountGuard(binding, 4, ArithmeticDigitWidth(3))
+    assert not _guard_holds(over_width, {binding: 1000})
+
+
+def test_digit_position_guard_matches_zero_padded_decimal_digits_exhaustively() -> None:
+    binding = ArithmeticBindingName("x")
+    width = ArithmeticDigitWidth(3)
+    for value in range(-999, 1000):
+        magnitude = abs(value)
+        for position in range(3):
+            expected_digit = magnitude // (10 ** position) % 10
+            matching = OperandDigitAtPositionGuard(binding, position, expected_digit, width)
+            non_matching = OperandDigitAtPositionGuard(
+                binding, position, (expected_digit + 1) % 10, width,
+            )
+            assert _guard_holds(matching, {binding: value})
+            assert not _guard_holds(non_matching, {binding: value})
+
+    padded_zero = OperandDigitAtPositionGuard(binding, 2, 0, width)
+    assert _guard_holds(padded_zero, {binding: 7})
+    too_wide = OperandDigitAtPositionGuard(binding, 2, 0, ArithmeticDigitWidth(2))
+    assert not _guard_holds(too_wide, {binding: 100})
+
+
+def _reference_decimal_carry_count(left: int, right: int) -> int:
+    carry = 0
+    count = 0
+    while left or right:
+        total = left % 10 + right % 10 + carry
+        carry = total // 10
+        count += carry
+        left //= 10
+        right //= 10
+    return count
+
+
+def test_addition_carry_count_guard_matches_exhaustive_two_digit_reference() -> None:
+    left = ArithmeticBindingName("left")
+    right = ArithmeticBindingName("right")
+    width = ArithmeticDigitWidth(2)
+    for left_value in range(100):
+        for right_value in range(100):
+            expected_count = _reference_decimal_carry_count(left_value, right_value)
+            for candidate_count in range(3):
+                guard = AdditionCarryCountGuard(left, right, candidate_count, width)
+                assert _guard_holds(
+                    guard, {left: left_value, right: right_value},
+                ) is (candidate_count == expected_count)
+
+    # 6+4 has units total 10 and therefore emits one carry.
+    assert _guard_holds(
+        AdditionCarryCountGuard(left, right, 1, width),
+        {left: 6, right: 4},
+    )
+
+
+def test_carry_guard_is_bounded_non_negative_and_addition_only() -> None:
+    left = ArithmeticBindingName("left")
+    right = ArithmeticBindingName("right")
+    guard = AdditionCarryCountGuard(left, right, 1, ArithmeticDigitWidth(2))
+    assert not _guard_holds(guard, {left: -1, right: 11})
+    assert not _guard_holds(guard, {left: 100, right: 1})
+
+    multiplication_rule = _rule()
+    with pytest.raises(ValueError, match="require an addition source pattern"):
+        replace(multiplication_rule, guard=guard)
+
+    with pytest.raises(ValueError, match="within its declared maximum width"):
+        OperandDigitAtPositionGuard(left, 2, 0, ArithmeticDigitWidth(2))
+    with pytest.raises(ValueError, match="between zero and nine"):
+        OperandDigitAtPositionGuard(left, 0, 10, ArithmeticDigitWidth(2))
+    with pytest.raises(ValueError, match="fit within the declared operand width"):
+        AdditionCarryCountGuard(left, right, 3, ArithmeticDigitWidth(2))
+
+
+def test_feature_guards_are_integrated_through_candidate_generation() -> None:
+    left = ArithmeticBindingName("left")
+    rule = _addition_rule(OperandDigitAtPositionGuard(
+        left, 0, 6, ArithmeticDigitWidth(2),
+    ))
+    generated = generate_arithmetic_strategy_candidates(
+        ArithmeticStrategyCatalogue((rule,)),
+        _repertoire(rule),
+        ArithmeticOperationKind.ADDITION,
+        16,
+        5,
+    )
+    assert isinstance(generated, ArithmeticStrategyGenerationComplete)
+    assert len(generated.candidates) == 1
+    assert generated.candidates[0].witness.replay() == 21

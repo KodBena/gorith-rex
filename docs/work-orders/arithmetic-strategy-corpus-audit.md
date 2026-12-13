@@ -1,0 +1,60 @@
+# Arithmetic strategy corpus-to-semantics audit
+
+Status: initial Stage 2 audit of the vocabulary submitted with gorith-rex#20.
+The status classifies proposals against Rex's executable contracts at the
+Stage 2 base and the typed feature-guard slice on this branch. It does not claim
+that every proposal is implemented, empirically calibrated, or expressible by
+the same DSL construct.
+
+Status vocabulary: **Supported** means existing/new typed semantics exactly
+represent and replay the proposal; **Unsupported** means a required source
+shape, primitive, domain proof, witness, cost interpretation, or resource bound
+does not exist; **Ambiguous** means some pieces map to existing types but a
+semantic or cognitive distinction remains unspecified.
+
+| Proposal | Source shape / arity | Domain and total guard | Semantics and exact witness | Cost evidence | Resource bound | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Decimal shifts | Unary operand and signed shift amount | Non-negative exponent; right shift requires exact divisibility and sign policy | No shift primitive/witness. Multiplication by a power of ten reproduces values, not the shift event. | No shift-specific evidence | No typed exponent bound | Unsupported |
+| Width-guarded concatenation | Ordered prefix, suffix, and suffix width | Non-negative blocks and 0 <= suffix < 10**width | No concatenation primitive, width witness, or replay contract | No concatenation evidence | No declared width bound | Unsupported |
+| Halving | Unary operand or binary derived step | Exact half requires evenness; odd case must be refused or distinct | ExactQuotient and parity/divisibility guards can express exact integer result; no half primitive or strategy trace | No distinct half cost | Existing template node/depth bound | Ambiguous |
+| Doubling | Unary operand or binary derived step | Integer domain must be explicit | Existing multiplication/addition procedures can replay derived doubling; a DSL multiplication by two is not a distinct cognitive doubling primitive | Existing procedure trace only | Existing template/candidate bounds | Ambiguous |
+| Complements / make-base | Unary value plus base or binary pair | Base and range (typically 0 <= x <= base) required | Existing complement-to-ten grouping recognition is not a general complement primitive/witness | Current grouping recognition only | Pair-probe/candidate limits only | Unsupported |
+| Exact rational scaling | Unary rational transformation or exact quotient | Denominator nonzero; integral output where target is integer-valued | ExactQuotient supports exact integral semantics; rational intermediates are absent | Existing exact arithmetic pricing; no rational-specific cost | Template shape/depth | Ambiguous |
+| Addition / multiplication fact retrieval | Binary canonical fact | Non-negative ArithmeticFactKey operands | ArithmeticFactKey, immutable ArithmeticFluencyProfile, explicit fallback, and direct retrieval candidates are implemented | Item-level latency/reliability or explicit fallback | Profile and candidate bounds | Supported |
+| Individual digit-fact retrieval | Binary single-digit addition fact | Digit operands 0–9 | ColumnAdditionTrace resolves digit pairs through the addition profile; no separate digit repertoire exists | Existing digit-pair profile evidence only | Trace bounded by operand width when width-limited | Ambiguous |
+| Squares / sparse memorized constants | Unary square or constant lookup | Exact key/range and sparse repertoire semantics required | A square can use multiplication key x*x if present; no unary square or sparse constant cache/witness | Existing multiplication profile only | No dedicated sparse-table bound | Ambiguous |
+| Parity | One integer | Total for all exact integers | OperandParityGuard | No cost; guard controls admission | Constant-time | Supported |
+| Exact divisibility | Ordered dividend/divisor | Nonzero divisor and zero remainder | ExactDivisibilityGuard | No cost; guard controls admission | One remainder operation | Supported |
+| Decimal digit count | One integer | Absolute-value decimal digits; zero has one digit; declared width 1–64 | OperandDigitCountGuard and ArithmeticDigitWidth | No cost; admission only | 64 digits maximum | Supported on this branch |
+| Decimal digit position / final digit | One integer and units-first position | Position in [0,width), digit 0–9, absolute value within width; absent places zero-padded | OperandDigitAtPositionGuard | No cost; admission only | Width 64 maximum | Supported on this branch |
+| Outgoing carry count | Two ordered operands of addition | Non-negative, each within declared 1–64 digit width; Addition source pattern only | AdditionCarryCountGuard computed by exact ColumnAdditionTrace replay; one count per outgoing column carry | No procedure cost; cannot infer carry fluency | At most 64 source columns plus final carry-output column | Supported on this branch |
+| Nonzero digit count | One integer | Sign and zero conventions need definition | No typed feature | No cost evidence | No bound | Unsupported |
+| Trailing-zero count | One integer | Zero needs an explicit convention | No typed feature | No cost evidence | No bound | Ambiguous |
+| Powers of two | One integer | Sign, zero, and positive-domain semantics | No typed feature/witness | No cost evidence | No bound | Unsupported |
+| Roundness | One integer plus base/policy | Base and trailing-zero semantics need declaration | "Round" has multiple meanings; no typed feature | No cost evidence | No bound | Ambiguous |
+| Compensation / bridging | Usually two source operands; may be multi-step | Exact base, direction, and correction ranges | No compensation step algebra or inverse-correction witness | No empirical execution/recognition evidence | No multi-step procedure bound | Unsupported |
+| Near doubles | Two addends or multiplicands plus a derived step | Existing addition near-double requires adjacent non-negative addends; multiplication has typed derivations | Existing NearDoubleAdditionExecution, product doubling/factor increment procedures and witnesses | Existing ArithmeticStrategyCostModel | Existing repetition/candidate limits | Supported in existing built-in procedure layer; not a new DSL primitive |
+| Special multipliers | Two factors, pattern-specific | Per-multiplier factor domain/identity needed | No generic source pattern or procedure-step union | No technique-specific cost evidence | No family bound | Unsupported |
+| Near-base multiplication | Two factors and explicit base | Factor ranges, signed deviations, exact correction required | No typed base/deviation primitives or correction trace | No measured or explicit cost | No step bound | Unsupported |
+| Square identities | Structured square or neighbouring value | Identity and sign/range conditions vary by identity | Some polynomial templates are possible but there is no square-method source shape or strategy witness | No separate recognition/step evidence | Template bound only | Ambiguous |
+| Factor migration | Multi-factor source expression | Exact divisibility, sign and zero rules | ExactQuotient covers one operation only; no factor-identity witness/tree | No cost evidence | No factor-tree bound | Unsupported |
+| Signed-digit methods | Multi-digit signed representation and state | Radix, digit range, sign and normalization required | No signed-digit representation, transition algebra, or canonical replay | No calibrated evidence | No width/state bound | Unsupported |
+| Carry-save methods | Multi-operand digit columns with state | Explicit column state, carry-save outputs, normalization and final replay | No carry-save transducer or transition witness | No measured execution cost; transition count is insufficient | No column/state bound | Unsupported |
+
+## Consequences for Stage 2
+
+The new digit predicates are candidate-admission guards, not digit-arithmetic
+procedures. Carry count uses the existing exact column-addition trace as
+verifiable feature evidence. It does not assert that a person uses column
+addition or price carry handling separately.
+
+Before adding a strategy family, define its typed source pattern, total guard,
+operation/state algebra, replay witness, cost ownership, and generation bound.
+Next, add typed digit-step/transducer state for any carry/borrow execution,
+then positional shift and width-safe concatenation primitives. Add a bounded
+parser/elaborator only after those semantic constructors are verified. Extend
+source-identified sum trees (disjoint pairs, compensation and place-value
+groups), then source-identified product trees, then AxisId-preserving
+dot-product accumulation alternatives.
+
+No provisional relative-cost coefficient is changed by this audit.

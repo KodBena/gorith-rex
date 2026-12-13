@@ -266,7 +266,8 @@ A rule declaration contains:
 - a closed binary `ArithmeticSourcePattern` with two distinct named operand
   bindings;
 - a total, typed guard expression over those bindings (integer-domain,
-  parity, exact-divisibility, and conjunction forms);
+  parity, exact-divisibility, bounded decimal digit-count / digit-position,
+  addition carry-count, and conjunction forms);
 - a closed `ArithmeticProcedureTemplate` whose leaves are bound operands or
   exact integer constants and whose internal nodes are exact arithmetic
   operations; and
@@ -312,6 +313,18 @@ specified here: Stage 0 establishes semantics and type contracts, not a DSL
 parser. The initial template algebra is intentionally small; additional
 operations, stateful digit transducers, wider source patterns, and candidate
 families require separately verified typed extensions.
+
+The Stage 2 feature-guard extension adds the immutable
+ArithmeticDigitWidth bound (1–64 decimal digits), operand digit-count and
+digit-at-position predicates, and an addition-only outgoing-carry-count
+predicate. Digit positions are units-first and zero-padded; digit features
+operate on the absolute value (the sign is not a decimal digit). Values outside
+the declared width do not match. Carry count is derived from the exact
+ColumnAdditionTrace and counts each column's outgoing carry once, including
+carry propagation. A carry guard is rejected on a non-addition source pattern.
+These predicates affect candidate admission and are retained in the versioned
+rule definition; they add no cost coefficient or procedure primitive. They do
+not represent a carry-execution strategy or a general digit transducer.
 
 This boundary shares exact expression semantics and replay with Rex but does
 not share the vector rewrite catalogue or its global frontier. It is the

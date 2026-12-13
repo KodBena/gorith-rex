@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import TypeAlias, Union
 
 from .costs import PrimitiveOperation, expression_operations
+from .fluency import ColumnAdditionTrace
 from .domain import (
     Difference,
     ExactQuotient,
@@ -120,6 +121,89 @@ class ArithmeticParity(StrEnum):
     ODD = "odd"
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class ArithmeticDigitWidth:
+    """Maximum admitted decimal magnitude width for a digit-feature guard.
+
+    Width is measured on the absolute value; zero has one decimal digit.
+    The hard ceiling bounds each guard's work and is part of the rule identity.
+    """
+
+    value: int
+
+    def __post_init__(self) -> None:
+        if type(self.value) is not int or not 1 <= self.value <= 64:
+            raise ValueError("arithmetic digit width must be between 1 and 64")
+
+
+@dataclass(frozen=True, slots=True)
+class OperandDigitCountGuard:
+    """Match one operand's exact decimal digit count within an explicit width."""
+
+    binding: ArithmeticBindingName
+    expected_digits: int
+    max_operand_digits: ArithmeticDigitWidth
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.binding, ArithmeticBindingName):
+            raise TypeError("digit-count guard requires a typed operand binding")
+        if not isinstance(self.max_operand_digits, ArithmeticDigitWidth):
+            raise TypeError("digit-count guard requires an ArithmeticDigitWidth")
+        if type(self.expected_digits) is not int or not (
+            1 <= self.expected_digits <= self.max_operand_digits.value
+        ):
+            raise ValueError("expected digit count must fit within its declared maximum width")
+
+
+@dataclass(frozen=True, slots=True)
+class OperandDigitAtPositionGuard:
+    """Match a decimal digit; position zero is units and absent places are zero-padded."""
+
+    binding: ArithmeticBindingName
+    position: int
+    expected_digit: int
+    max_operand_digits: ArithmeticDigitWidth
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.binding, ArithmeticBindingName):
+            raise TypeError("digit-position guard requires a typed operand binding")
+        if not isinstance(self.max_operand_digits, ArithmeticDigitWidth):
+            raise TypeError("digit-position guard requires an ArithmeticDigitWidth")
+        if type(self.position) is not int or not 0 <= self.position < self.max_operand_digits.value:
+            raise ValueError("digit position must be within its declared maximum width")
+        if type(self.expected_digit) is not int or not 0 <= self.expected_digit <= 9:
+            raise ValueError("expected decimal digit must be between zero and nine")
+
+
+@dataclass(frozen=True, slots=True)
+class AdditionCarryCountGuard:
+    """Match the exact number of outgoing carries in a conventional addition trace.
+
+    The guard is defined only for non-negative operands of bounded decimal width.
+    An emitted carry is counted once at the column that produces it; the final
+    carry-output column itself emits no additional carry.
+    """
+
+    left_binding: ArithmeticBindingName
+    right_binding: ArithmeticBindingName
+    expected_carries: int
+    max_operand_digits: ArithmeticDigitWidth
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.left_binding, ArithmeticBindingName) or not isinstance(
+            self.right_binding, ArithmeticBindingName,
+        ):
+            raise TypeError("addition carry guard requires typed source bindings")
+        if self.left_binding == self.right_binding:
+            raise ValueError("addition carry guard requires distinct source bindings")
+        if not isinstance(self.max_operand_digits, ArithmeticDigitWidth):
+            raise TypeError("addition carry guard requires an ArithmeticDigitWidth")
+        if type(self.expected_carries) is not int or not (
+            0 <= self.expected_carries <= self.max_operand_digits.value
+        ):
+            raise ValueError("expected carry count must fit within the declared operand width")
+
+
 @dataclass(frozen=True, slots=True)
 class AlwaysApplicable:
     """Total guard that accepts every input in the source pattern's domain."""
@@ -167,6 +251,9 @@ ArithmeticStrategyGuard: TypeAlias = Union[
     AlwaysApplicable,
     OperandDomainGuard,
     OperandParityGuard,
+    OperandDigitCountGuard,
+    OperandDigitAtPositionGuard,
+    AdditionCarryCountGuard,
     ExactDivisibilityGuard,
     "AllOfArithmeticGuards",
 ]
@@ -183,7 +270,8 @@ class AllOfArithmeticGuards:
             raise ValueError("guard conjunction requires a non-empty immutable tuple")
         if any(not isinstance(guard, (
             AlwaysApplicable, OperandDomainGuard, OperandParityGuard,
-            ExactDivisibilityGuard, AllOfArithmeticGuards,
+            OperandDigitCountGuard, OperandDigitAtPositionGuard,
+            AdditionCarryCountGuard, ExactDivisibilityGuard, AllOfArithmeticGuards,
         )) for guard in self.guards):
             raise TypeError("guard conjunction contains an unsupported guard")
 
@@ -259,6 +347,15 @@ class ArithmeticProcedureTemplate:
             raise ValueError("procedure template exceeds the structural size/depth contract")
 
 
+def _guard_contains_addition_carries(guard: ArithmeticStrategyGuard) -> bool:
+    """Return whether a guard tree contains a decimal addition carry predicate."""
+    if isinstance(guard, AdditionCarryCountGuard):
+        return True
+    if isinstance(guard, AllOfArithmeticGuards):
+        return any(_guard_contains_addition_carries(item) for item in guard.guards)
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class ArithmeticStrategyRule:
     """A versioned, typed declaration; it contains no executable host-language code."""
@@ -278,7 +375,8 @@ class ArithmeticStrategyRule:
             raise TypeError("strategy rule requires an ArithmeticSourcePattern")
         if not isinstance(self.guard, (
             AlwaysApplicable, OperandDomainGuard, OperandParityGuard,
-            ExactDivisibilityGuard, AllOfArithmeticGuards,
+            OperandDigitCountGuard, OperandDigitAtPositionGuard,
+            AdditionCarryCountGuard, ExactDivisibilityGuard, AllOfArithmeticGuards,
         )):
             raise TypeError("strategy rule requires a closed typed guard")
         if not isinstance(self.procedure, ArithmeticProcedureTemplate):
@@ -294,6 +392,11 @@ class ArithmeticStrategyRule:
             raise ValueError(f"procedure template references unbound names: {sorted(
                 name.value for name in unknown_template_bindings
             )}")
+        if (
+            _guard_contains_addition_carries(self.guard)
+            and self.source_pattern.operation is not ArithmeticOperationKind.ADDITION
+        ):
+            raise ValueError("addition carry guards require an addition source pattern")
 
     @property
     def reference(self) -> ArithmeticStrategyRuleRef:
@@ -638,6 +741,27 @@ def _guard_holds(
     if isinstance(guard, OperandParityGuard):
         value = values[guard.binding]
         return value % 2 == (0 if guard.parity is ArithmeticParity.EVEN else 1)
+    if isinstance(guard, OperandDigitCountGuard):
+        value = abs(values[guard.binding])
+        if value >= 10 ** guard.max_operand_digits.value:
+            return False
+        return len(str(value)) == guard.expected_digits
+    if isinstance(guard, OperandDigitAtPositionGuard):
+        value = abs(values[guard.binding])
+        if value >= 10 ** guard.max_operand_digits.value:
+            return False
+        digit = value // (10 ** guard.position) % 10
+        return digit == guard.expected_digit
+    if isinstance(guard, AdditionCarryCountGuard):
+        left = values[guard.left_binding]
+        right = values[guard.right_binding]
+        if left < 0 or right < 0:
+            return False
+        width_limit = 10 ** guard.max_operand_digits.value
+        if left >= width_limit or right >= width_limit:
+            return False
+        trace = ColumnAdditionTrace.from_operands(left, right)
+        return sum(column.outgoing_carry for column in trace.columns) == guard.expected_carries
     if isinstance(guard, ExactDivisibilityGuard):
         divisor = values[guard.divisor_binding]
         return divisor != 0 and values[guard.dividend_binding] % divisor == 0
@@ -695,8 +819,13 @@ def _guard_bindings(guard: ArithmeticStrategyGuard) -> set[ArithmeticBindingName
         for item in guard.guards:
             result.update(_guard_bindings(item))
         return result
-    if isinstance(guard, (OperandDomainGuard, OperandParityGuard)):
+    if isinstance(guard, (
+        OperandDomainGuard, OperandParityGuard, OperandDigitCountGuard,
+        OperandDigitAtPositionGuard,
+    )):
         return {guard.binding}
+    if isinstance(guard, AdditionCarryCountGuard):
+        return {guard.left_binding, guard.right_binding}
     if isinstance(guard, ExactDivisibilityGuard):
         return {guard.dividend_binding, guard.divisor_binding}
     raise TypeError(f"unsupported arithmetic guard: {type(guard).__name__}")
