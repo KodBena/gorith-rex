@@ -73,10 +73,11 @@ primitives. Add explicit cache state before
 admitting sparse-cache reuse. A working-memory DSL feature should be defined
 against source-identified evaluation trees, without conflating the existing
 candidate-local WorkingMemoryFootprint with plan-wide liveness. Add a bounded
-parser/elaborator only after those semantic constructors are verified. Extend
-source-identified sum trees (disjoint pairs, compensation and place-value
-groups), then source-identified product trees, then AxisId-preserving
-dot-product accumulation alternatives.
+parser/elaborator only after those semantic constructors are verified. The first source-identified sum-tree extension now groups bounded
+combinations of multiple disjoint recognized pairs while preserving their
+individual source identities and exact intermediate operands. Compensation
+and place-value grouping, product trees, and AxisId-preserving dot-product
+accumulation remain outstanding.
 
 The bounded version-1 TOML elaborator now serializes only the supported
 closed algebra. It is not a semantic escape hatch: shifts, concatenation,

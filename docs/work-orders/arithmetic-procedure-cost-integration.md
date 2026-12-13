@@ -244,9 +244,15 @@ The bounded TOML parser/elaborator is now implemented for the current closed
 typed subset. It produces an immutable `ArithmeticStrategyDocument` containing
 a catalogue and separately canonicalized repertoire, resolves every available
 rule/version, and rejects unsupported syntax or over-budget documents. It
-does not evaluate host-language expressions. The remaining parser gap is
-intentional: shifts, concatenation, cache state, and other unsupported
-semantics must not be smuggled through arithmetic templates.
+does not evaluate host-language expressions. Shifts, concatenation, cache
+state, and other unsupported semantics remain refused.
+
+The sum generator now enumerates bounded combinations of disjoint recognized
+source pairs, with a typed multi-pair witness preserving every source identity
+and the actual evaluation order. The additional `max_multi_pair_probes` limit
+is explicit in `SumStrategyLimits` and terminal model identity; generation
+reports the probe count and a dedicated truncation reason. This explores
+combinations of recognized pairs, not arbitrary source-term permutations.
 
 **Active work package: [gorith-rex#22](https://github.com/KodBena/gorith-rex/issues/22).** This stage is intentionally broad; keep one implementation branch and make progress in independently reviewable, type-checking/tested slices. Read both [issue #20's original body](https://github.com/KodBena/gorith-rex/issues/20) (the DSL motivation and submitted technique corpus) and its [final Stage 0–1 handoff comment](https://github.com/KodBena/gorith-rex/issues/20#issuecomment-7662099912) (what was implemented, review hardening, and next-stage sequencing). They are context, not the active assignment.
 

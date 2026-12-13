@@ -30,6 +30,8 @@ from gorith_rex import (
     MeasuredPatternFluency,
     MultiplicationGenerationTruncated,
     MultiplicationStrategyLimits,
+    MultiPairGroupingSelectionEvidence,
+    MultiPairRegroupingWitness,
     NearDoubleAdditionExecution,
     PairRegroupingWitness,
     ProceduralOnlyFactFallbackPolicy,
@@ -371,6 +373,75 @@ def test_sum_regrouping_witness_records_the_selected_complement_pair() -> None:
     )
 
 
+def test_sum_generation_groups_multiple_disjoint_source_pairs() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("six"), 6),
+        SumAddend(SumAddendIdentity("one-a"), 1),
+        SumAddend(SumAddendIdentity("four"), 4),
+        SumAddend(SumAddendIdentity("one-b"), 1),
+    )
+    generated = generate_sum_strategies(addends, profile())
+    assert isinstance(generated, SumStrategyGenerationComplete)
+    assert generated.multi_pair_groupings_examined == 1
+
+    selected = next(
+        item for item in generated.candidates
+        if isinstance(item.reorganization, MultiPairRegroupingWitness)
+    )
+    assert isinstance(selected.selection, MultiPairGroupingSelectionEvidence)
+    assert selected.reorganization.selected_pairs == (
+        (SumAddendIdentity("six"), SumAddendIdentity("four")),
+        (SumAddendIdentity("one-a"), SumAddendIdentity("one-b")),
+    )
+    assert selected.selection.selected_pairs == selected.reorganization.selected_pairs
+    assert selected.selection.groupings_examined == generated.multi_pair_groupings_examined
+    assert selected.reorganization.evaluation_order == (
+        SumAddendIdentity("six"),
+        SumAddendIdentity("four"),
+        SumAddendIdentity("one-a"),
+        SumAddendIdentity("one-b"),
+    )
+    assert selected.root.source_ids == selected.reorganization.evaluation_order
+    assert selected.result == 12
+
+    pair_nodes = tuple(
+        node for node in _walk(selected.root)
+        if not isinstance(node.recognition, NoPairRecognition)
+    )
+    assert tuple(node.source_ids for node in pair_nodes) == selected.reorganization.selected_pairs
+    assert tuple(node.value for node in pair_nodes) == (10, 2)
+    assert selected.root.method.left_operand == 10
+    assert selected.root.method.right_operand == 2
+    assert selected.root.method.result == 12
+
+
+def test_sum_multi_pair_probe_budget_is_explicit_and_truncates() -> None:
+    addends = (
+        SumAddend(SumAddendIdentity("six"), 6),
+        SumAddend(SumAddendIdentity("zero-a"), 0),
+        SumAddend(SumAddendIdentity("four"), 4),
+        SumAddend(SumAddendIdentity("zero-b"), 0),
+        SumAddend(SumAddendIdentity("eight"), 8),
+        SumAddend(SumAddendIdentity("two"), 2),
+    )
+    generated = generate_sum_strategies(
+        addends,
+        profile(),
+        SumStrategyLimits(max_multi_pair_probes=1),
+    )
+    assert isinstance(generated, SumStrategyGenerationTruncated)
+    assert SumStrategyTruncationReason.MULTI_PAIR_PROBE_LIMIT in generated.reasons
+    assert generated.multi_pair_groupings_examined == 1
+    assert any(
+        isinstance(item.reorganization, MultiPairRegroupingWitness)
+        for item in generated.candidates
+    )
+    with pytest.raises(ValueError, match="between 1 and 256"):
+        SumStrategyLimits(max_multi_pair_probes=0)
+    with pytest.raises(ValueError, match="between 1 and 256"):
+        SumStrategyLimits(max_multi_pair_probes=257)
+
+
 def test_sum_recognition_prefers_double_over_units_complement() -> None:
     addends = (
         SumAddend(SumAddendIdentity("five-a"), 5),
@@ -462,7 +533,9 @@ class DeterministicStrategyCosts:
         return Cost.parse(getattr(evidence, "pairs_examined", 1))
 
     def reorganization_cost(self, evidence: object) -> Cost:
-        return Cost.parse(int(isinstance(evidence, PairRegroupingWitness)))
+        return Cost.parse(int(isinstance(
+            evidence, (PairRegroupingWitness, MultiPairRegroupingWitness),
+        )))
 
     def working_memory_cost(self, footprint: WorkingMemoryFootprint) -> Cost:
         return Cost.parse(footprint.peak_live_intermediate_count)

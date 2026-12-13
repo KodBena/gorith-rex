@@ -210,7 +210,34 @@ class PairRegroupingWitness:
             raise ValueError("sum regrouping pair contains an unknown source term")
 
 
-SumReorganizationWitness: TypeAlias = OriginalOrderEvaluation | PairRegroupingWitness
+@dataclass(frozen=True, slots=True)
+class MultiPairRegroupingWitness:
+    """One bounded reorganization that groups multiple disjoint original source pairs."""
+
+    original_order: tuple[SumAddendIdentity, ...]
+    evaluation_order: tuple[SumAddendIdentity, ...]
+    selected_pairs: tuple[tuple[SumAddendIdentity, SumAddendIdentity], ...]
+
+    def __post_init__(self) -> None:
+        _validate_source_permutation(self.original_order, self.evaluation_order)
+        _validate_disjoint_identity_pairs(self.selected_pairs, minimum_pairs=2)
+        positions = {identity: index for index, identity in enumerate(self.original_order)}
+        previous_left_position = -1
+        for left_identity, right_identity in self.selected_pairs:
+            if left_identity not in positions or right_identity not in positions:
+                raise ValueError("multi-pair regrouping contains an unknown source identity")
+            left_position = positions[left_identity]
+            right_position = positions[right_identity]
+            if left_position >= right_position:
+                raise ValueError("multi-pair regrouping must preserve each pair's source order")
+            if left_position <= previous_left_position:
+                raise ValueError("multi-pair regrouping pairs must be in canonical source order")
+            previous_left_position = left_position
+
+
+SumReorganizationWitness: TypeAlias = (
+    OriginalOrderEvaluation | PairRegroupingWitness | MultiPairRegroupingWitness
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,7 +278,34 @@ class PairGroupingSelectionEvidence:
             raise TypeError("pair grouping selection requires two distinct source identities")
 
 
-SumSelectionEvidence: TypeAlias = ExpressionOrderSelectionEvidence | PairGroupingSelectionEvidence
+@dataclass(frozen=True, slots=True)
+class MultiPairGroupingSelectionEvidence:
+    """Selection evidence for one grouping of multiple disjoint source pairs."""
+
+    pairs_examined: int
+    recognized_pair_count: int
+    groupings_examined: int
+    selected_pairs: tuple[tuple[SumAddendIdentity, SumAddendIdentity], ...]
+
+    def __post_init__(self) -> None:
+        if type(self.pairs_examined) is not int or self.pairs_examined < 1:
+            raise ValueError("multi-pair selection must examine at least one source pair")
+        if type(self.recognized_pair_count) is not int or not (
+            2 <= self.recognized_pair_count <= self.pairs_examined
+        ):
+            raise ValueError("multi-pair selection requires at least two recognized source pairs")
+        if type(self.groupings_examined) is not int or not 1 <= self.groupings_examined <= 256:
+            raise ValueError("multi-pair selection probe count must be between 1 and 256")
+        _validate_disjoint_identity_pairs(self.selected_pairs, minimum_pairs=2)
+        if len(self.selected_pairs) > self.recognized_pair_count:
+            raise ValueError("multi-pair selection cannot select more pairs than were recognized")
+
+
+SumSelectionEvidence: TypeAlias = (
+    ExpressionOrderSelectionEvidence
+    | PairGroupingSelectionEvidence
+    | MultiPairGroupingSelectionEvidence
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,6 +351,22 @@ class SumStrategyPlan:
             )
             if len(selected_nodes) != 1:
                 raise ValueError("regrouping witness must identify exactly one recognized pair node")
+        elif isinstance(self.reorganization, MultiPairRegroupingWitness):
+            if self.reorganization.original_order != original_ids:
+                raise ValueError("multi-pair regrouping witness does not match the source order")
+            if not isinstance(self.selection, MultiPairGroupingSelectionEvidence):
+                raise ValueError("multi-pair regrouping requires multi-pair selection evidence")
+            if self.selection.selected_pairs != self.reorganization.selected_pairs:
+                raise ValueError("multi-pair selection and regrouping witnesses disagree")
+            recognized_pairs = tuple(
+                node.source_ids
+                for node in _sum_addition_nodes(self.root)
+                if not isinstance(node.recognition, NoPairRecognition)
+            )
+            if recognized_pairs != self.reorganization.selected_pairs:
+                raise ValueError(
+                    "multi-pair regrouping witness must identify every recognized source-pair node"
+                )
         else:
             raise TypeError("sum strategy requires a recognized reorganization witness")
         if self.root.source_ids != _evaluation_order(self.reorganization):
@@ -485,6 +555,7 @@ class SumStrategyTruncationReason(StrEnum):
     ADDEND_LIMIT = "addend_limit"
     PAIR_PROBE_LIMIT = "pair_probe_limit"
     CANDIDATE_LIMIT = "candidate_limit"
+    MULTI_PAIR_PROBE_LIMIT = "multi_pair_probe_limit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,6 +565,7 @@ class SumStrategyLimits:
     max_pair_probes: int = 256
     max_candidates: int = 256
     max_addends: int = 64
+    max_multi_pair_probes: int = 256
 
     def __post_init__(self) -> None:
         if type(self.max_pair_probes) is not int or self.max_pair_probes < 1:
@@ -502,12 +574,18 @@ class SumStrategyLimits:
             raise ValueError("sum candidate limit must be positive")
         if type(self.max_addends) is not int or self.max_addends < 2:
             raise ValueError("sum addend limit must be at least two")
+        if (
+            type(self.max_multi_pair_probes) is not int
+            or not 1 <= self.max_multi_pair_probes <= 256
+        ):
+            raise ValueError("multi-pair grouping probe limit must be between 1 and 256")
 
 
 @dataclass(frozen=True, slots=True)
 class SumStrategyGenerationComplete:
     candidates: tuple[SumStrategyCandidate, ...]
     pairs_examined: int
+    multi_pair_groupings_examined: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple) or not self.candidates:
@@ -525,6 +603,10 @@ class SumStrategyGenerationComplete:
                     raise ValueError("complete generation cannot contain incomplete triangular selection evidence")
         if type(self.pairs_examined) is not int or self.pairs_examined < 0:
             raise ValueError("sum pair-probe count must be non-negative")
+        _validate_multi_pair_grouping_probe_count(self.multi_pair_groupings_examined)
+        _validate_generation_multi_pair_evidence(
+            self.candidates, self.multi_pair_groupings_examined,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -532,6 +614,7 @@ class SumStrategyGenerationTruncated:
     candidates: tuple[SumStrategyCandidate, ...]
     pairs_examined: int
     reasons: tuple[SumStrategyTruncationReason, ...]
+    multi_pair_groupings_examined: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidates, tuple):
@@ -553,6 +636,10 @@ class SumStrategyGenerationTruncated:
             raise ValueError("truncated sum-strategy generation must name its truncation reason")
         if any(not isinstance(reason, SumStrategyTruncationReason) for reason in self.reasons):
             raise TypeError("sum-strategy truncation reasons must be typed")
+        _validate_multi_pair_grouping_probe_count(self.multi_pair_groupings_examined)
+        _validate_generation_multi_pair_evidence(
+            self.candidates, self.multi_pair_groupings_examined,
+        )
 
 
 SumStrategyGenerationResult: TypeAlias = (
@@ -573,6 +660,91 @@ class _SumAdditionBlueprint:
 
 
 _SumBlueprint: TypeAlias = _SumLeafBlueprint | _SumAdditionBlueprint
+
+
+@dataclass(frozen=True, slots=True)
+class _RecognizedSourcePair:
+    """A recognized pair whose ordered indices refer to the original source tuple."""
+
+    left_index: int
+    right_index: int
+    recognition: ComplementToTenRecognition | DoubleRecognition | NearDoubleRecognition
+
+    def __post_init__(self) -> None:
+        if type(self.left_index) is not int or self.left_index < 0:
+            raise ValueError("recognized source-pair left index must be non-negative")
+        if type(self.right_index) is not int or self.right_index <= self.left_index:
+            raise ValueError("recognized source-pair indices must be strictly ordered")
+        if not isinstance(
+            self.recognition,
+            (ComplementToTenRecognition, DoubleRecognition, NearDoubleRecognition),
+        ):
+            raise TypeError("recognized source pair requires positive typed recognition evidence")
+
+
+def _enumerate_disjoint_pair_groupings(
+    matches: tuple[_RecognizedSourcePair, ...],
+    max_probes: int,
+) -> tuple[tuple[tuple[_RecognizedSourcePair, ...], ...], int, bool]:
+    """Enumerate pair combinations, never source-term permutations, under a hard probe cap."""
+    groupings: list[tuple[_RecognizedSourcePair, ...]] = []
+    selected: list[_RecognizedSourcePair] = []
+    used_indices: set[int] = set()
+    groupings_examined = 0
+    probe_limit_exceeded = False
+
+    def visit(start: int) -> None:
+        nonlocal groupings_examined, probe_limit_exceeded
+        for match_index in range(start, len(matches)):
+            match = matches[match_index]
+            if match.left_index in used_indices or match.right_index in used_indices:
+                continue
+            selected.append(match)
+            used_indices.add(match.left_index)
+            used_indices.add(match.right_index)
+            if len(selected) >= 2:
+                if groupings_examined >= max_probes:
+                    probe_limit_exceeded = True
+                    used_indices.remove(match.left_index)
+                    used_indices.remove(match.right_index)
+                    selected.pop()
+                    return
+                groupings_examined += 1
+                groupings.append(tuple(selected))
+            visit(match_index + 1)
+            used_indices.remove(match.left_index)
+            used_indices.remove(match.right_index)
+            selected.pop()
+            if probe_limit_exceeded:
+                return
+
+    visit(0)
+    return tuple(groupings), groupings_examined, probe_limit_exceeded
+
+
+def _multi_pair_grouping_blueprint(
+    addends: tuple[SumAddend, ...],
+    grouping: tuple[_RecognizedSourcePair, ...],
+) -> tuple[_SumBlueprint, tuple[tuple[SumAddendIdentity, SumAddendIdentity], ...]]:
+    pair_by_left_index = {match.left_index: match for match in grouping}
+    paired_right_indices = {match.right_index for match in grouping}
+    pieces: list[_SumBlueprint] = []
+    selected_pairs: list[tuple[SumAddendIdentity, SumAddendIdentity]] = []
+    for index, addend in enumerate(addends):
+        match = pair_by_left_index.get(index)
+        if match is not None:
+            right_addend = addends[match.right_index]
+            pieces.append(_SumAdditionBlueprint(
+                _SumLeafBlueprint(addend),
+                _SumLeafBlueprint(right_addend),
+                match.recognition,
+            ))
+            selected_pairs.append((addend.identity, right_addend.identity))
+        elif index not in paired_right_indices:
+            pieces.append(_SumLeafBlueprint(addend))
+    if len(pieces) < 2:
+        raise ValueError("multi-pair grouping must leave at least two grouped source pieces")
+    return _left_fold_blueprint(tuple(pieces)), tuple(selected_pairs)
 
 
 def generate_sum_strategies(
@@ -605,7 +777,7 @@ def generate_sum_strategies(
         )
 
     total_pairs = len(addends) * (len(addends) - 1) // 2
-    matches: list[tuple[int, int, SumPairRecognition]] = []
+    matches: list[_RecognizedSourcePair] = []
     pairs_examined = 0
     pair_budget_exhausted = False
     for left_index in range(len(addends)):
@@ -617,7 +789,9 @@ def generate_sum_strategies(
             left, right = addends[left_index], addends[right_index]
             recognition = _recognize_sum_pair(left, right)
             if not isinstance(recognition, NoPairRecognition):
-                matches.append((left_index, right_index, recognition))
+                matches.append(_RecognizedSourcePair(
+                    left_index, right_index, recognition,
+                ))
         if pair_budget_exhausted:
             break
 
@@ -629,11 +803,12 @@ def generate_sum_strategies(
         ExpressionOrderSelectionEvidence(pairs_examined, len(matches)),
         OriginalOrderEvaluation(original_order),
     ))
-    for left_index, right_index, recognition in matches:
+    for match in matches:
+        left_index, right_index = match.left_index, match.right_index
         pair = _SumAdditionBlueprint(
             _SumLeafBlueprint(addends[left_index]),
             _SumLeafBlueprint(addends[right_index]),
-            recognition,
+            match.recognition,
         )
         pieces: list[_SumBlueprint] = []
         for index, addend in enumerate(addends):
@@ -647,6 +822,26 @@ def generate_sum_strategies(
             grouped_root,
             PairGroupingSelectionEvidence(pairs_examined, len(matches), pair_ids),
             PairRegroupingWitness(original_order, _blueprint_order(grouped_root), pair_ids),
+        ))
+
+    multi_pair_groupings, multi_pair_groupings_examined, multi_pair_probe_limit_exceeded = (
+        _enumerate_disjoint_pair_groupings(tuple(matches), limits.max_multi_pair_probes)
+    )
+    for grouping in multi_pair_groupings:
+        grouped_root, selected_pairs = _multi_pair_grouping_blueprint(addends, grouping)
+        blueprints.append((
+            grouped_root,
+            MultiPairGroupingSelectionEvidence(
+                pairs_examined,
+                len(matches),
+                multi_pair_groupings_examined,
+                selected_pairs,
+            ),
+            MultiPairRegroupingWitness(
+                original_order,
+                _blueprint_order(grouped_root),
+                selected_pairs,
+            ),
         ))
 
     triangular_recognition = recognize_triangular_sequence(addends, profile)
@@ -672,6 +867,8 @@ def generate_sum_strategies(
     reasons: list[SumStrategyTruncationReason] = []
     if pair_budget_exhausted or pairs_examined < total_pairs:
         reasons.append(SumStrategyTruncationReason.PAIR_PROBE_LIMIT)
+    if multi_pair_probe_limit_exceeded:
+        reasons.append(SumStrategyTruncationReason.MULTI_PAIR_PROBE_LIMIT)
     if candidate_budget_exhausted:
         reasons.append(SumStrategyTruncationReason.CANDIDATE_LIMIT)
 
@@ -702,9 +899,61 @@ def generate_sum_strategies(
             triangular_selection,
         ))
     if reasons:
-        return SumStrategyGenerationTruncated(tuple(candidates), pairs_examined, tuple(reasons))
-    return SumStrategyGenerationComplete(tuple(candidates), pairs_examined)
+        return SumStrategyGenerationTruncated(
+            tuple(candidates),
+            pairs_examined,
+            tuple(reasons),
+            multi_pair_groupings_examined,
+        )
+    return SumStrategyGenerationComplete(
+        tuple(candidates),
+        pairs_examined,
+        multi_pair_groupings_examined,
+    )
 
+
+
+def _validate_disjoint_identity_pairs(
+    selected_pairs: tuple[tuple[SumAddendIdentity, SumAddendIdentity], ...],
+    *,
+    minimum_pairs: int,
+) -> None:
+    if not isinstance(selected_pairs, tuple) or len(selected_pairs) < minimum_pairs:
+        raise ValueError("multi-pair evidence requires enough immutable source pairs")
+    used_identities: set[SumAddendIdentity] = set()
+    for pair in selected_pairs:
+        if (
+            not isinstance(pair, tuple)
+            or len(pair) != 2
+            or any(not isinstance(identity, SumAddendIdentity) for identity in pair)
+        ):
+            raise TypeError("multi-pair evidence requires ordered pairs of source identities")
+        left_identity, right_identity = pair
+        if left_identity == right_identity:
+            raise ValueError("multi-pair evidence cannot pair a source term with itself")
+        if left_identity in used_identities or right_identity in used_identities:
+            raise ValueError("multi-pair evidence must contain disjoint source pairs")
+        used_identities.add(left_identity)
+        used_identities.add(right_identity)
+
+
+def _validate_multi_pair_grouping_probe_count(value: int) -> None:
+    if type(value) is not int or not 0 <= value <= 256:
+        raise ValueError("multi-pair grouping probe count must be between zero and 256")
+
+
+def _validate_generation_multi_pair_evidence(
+    candidates: tuple[SumStrategyCandidate, ...],
+    groupings_examined: int,
+) -> None:
+    for candidate in candidates:
+        if isinstance(candidate, SumStrategyPlan) and isinstance(
+            candidate.reorganization, MultiPairRegroupingWitness,
+        ):
+            if not isinstance(candidate.selection, MultiPairGroupingSelectionEvidence):
+                raise ValueError("multi-pair candidate must retain multi-pair selection evidence")
+            if candidate.selection.groupings_examined != groupings_examined:
+                raise ValueError("multi-pair selection must retain the generation probe count")
 
 
 def _sum_addition_nodes(root: SumEvaluationNode) -> Iterator[SumAdditionNode]:
@@ -769,6 +1018,8 @@ def _sum_strategy_identity(
     tree_identity = _sum_tree_identity(root)
     if isinstance(reorganization, OriginalOrderEvaluation):
         return f"expression-order:{tree_identity}"
+    if isinstance(reorganization, MultiPairRegroupingWitness):
+        return f"multi-pair-grouping:{reorganization.selected_pairs!r}:{tree_identity}"
     pair = reorganization.selected_pair
     pattern = "grouped-pair"
     pair_node = next(
@@ -820,7 +1071,7 @@ def _evaluation_order(
 ) -> tuple[SumAddendIdentity, ...]:
     if isinstance(witness, OriginalOrderEvaluation):
         return witness.source_order
-    if isinstance(witness, PairRegroupingWitness):
+    if isinstance(witness, (PairRegroupingWitness, MultiPairRegroupingWitness)):
         return witness.evaluation_order
     raise TypeError("unknown sum reorganization witness")
 

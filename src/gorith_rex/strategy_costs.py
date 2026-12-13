@@ -31,7 +31,8 @@ from .multiplication_procedures import (
 from .sum_strategies import (
     ComplementToTenRecognition, DoubleRecognition, NearDoubleRecognition,
     ExpressionOrderSelectionEvidence, PairGroupingSelectionEvidence,
-    PairRegroupingWitness, OriginalOrderEvaluation, SumAdditionNode,
+    MultiPairGroupingSelectionEvidence, PairRegroupingWitness,
+    MultiPairRegroupingWitness, OriginalOrderEvaluation, SumAdditionNode,
     SumEvaluationNode, SumPairRecognition, SumStrategyGenerationComplete,
     SumStrategyGenerationTruncated, SumStrategyGenerationResult, SumStrategyCandidate,
     SumStrategyPlan, TriangularFormulaStrategyPlan, TriangularFormulaExecution,
@@ -57,6 +58,7 @@ class MultiplicationChoiceSelectionEvidence:
 StrategySelectionDetail: TypeAlias = (
     ExpressionOrderSelectionEvidence
     | PairGroupingSelectionEvidence
+    | MultiPairGroupingSelectionEvidence
     | MultiplicationChoiceSelectionEvidence
     | TriangularPatternSelectionEvidence
     | ArithmeticStrategyRuleRef
@@ -82,6 +84,7 @@ class TerminalStrategyChoiceEvidence:
         if not isinstance(self.source_evidence, (
             ExpressionOrderSelectionEvidence,
             PairGroupingSelectionEvidence,
+            MultiPairGroupingSelectionEvidence,
             MultiplicationChoiceSelectionEvidence,
             TriangularPatternSelectionEvidence,
             ArithmeticStrategyRuleRef,
@@ -98,7 +101,10 @@ class NoReorganization:
 
 
 StrategyReorganizationEvidence: TypeAlias = (
-    NoReorganization | OriginalOrderEvaluation | PairRegroupingWitness
+    NoReorganization
+    | OriginalOrderEvaluation
+    | PairRegroupingWitness
+    | MultiPairRegroupingWitness
 )
 
 

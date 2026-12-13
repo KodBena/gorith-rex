@@ -375,9 +375,17 @@ incomplete result.
 
 An n-term sum retains one stable identity per original addend. Evaluation trees
 retain those identities at their leaves, and the regrouping witness carries the
-original order, actual evaluation order, and selected pair. The initial
-candidate family compares expression-order left fold with one recognized
-source pair grouped first: units complements to ten, doubles, and near-doubles.
+original order, actual evaluation order, and selected pair. The candidate family compares expression-order left fold with one recognized
+source pair grouped first (units complements to ten, doubles, and near-doubles),
+and combinations of multiple disjoint recognized source pairs. Multi-pair
+alternatives retain a typed witness for every source pair, their canonical
+source order, and the resulting evaluation order. The generator enumerates
+combinations of recognized source pairs, not permutations of source terms;
+the independent `max_multi_pair_probes` budget is part of
+`SumStrategyLimits`, hence part of procedure-aware terminal model identity.
+The result exposes the number of grouping probes and reports
+`MULTI_PAIR_PROBE_LIMIT` when the declared grouping family was not fully
+examined. Each internal addition remains priced from its actual child values.
 Pair probes and final procedure candidates have independent deterministic
 bounds. Too many source terms, exhausted pair probes, or exhausted candidate
 budgets produce a typed truncated result, never a result labelled complete.
