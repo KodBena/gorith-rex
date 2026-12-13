@@ -22,12 +22,16 @@ semantic or cognitive distinction remains unspecified.
 | Exact rational scaling | Unary rational transformation or exact quotient | Denominator nonzero; integral output where target is integer-valued | ExactQuotient supports exact integral semantics; rational intermediates are absent | Existing exact arithmetic pricing; no rational-specific cost | Template shape/depth | Ambiguous |
 | Addition / multiplication fact retrieval | Binary canonical fact | Non-negative ArithmeticFactKey operands | ArithmeticFactKey, immutable ArithmeticFluencyProfile, explicit fallback, and direct retrieval candidates are implemented | Item-level latency/reliability or explicit fallback | Profile and candidate bounds | Supported |
 | Individual digit-fact retrieval | Binary single-digit addition fact | Digit operands 0–9 | ColumnAdditionTrace resolves digit pairs through the addition profile; no separate digit repertoire exists | Existing digit-pair profile evidence only | Trace bounded by operand width when width-limited | Ambiguous |
-| Squares / sparse memorized constants | Unary square or constant lookup | Exact key/range and sparse repertoire semantics required | A square can use multiplication key x*x if present; no unary square or sparse constant cache/witness | Existing multiplication profile only | No dedicated sparse-table bound | Ambiguous |
+| Square lookup | Unary square key | Exact non-negative operand and explicit square-key repertoire membership | Binary multiplication lookup at (x,x) may reproduce the value but is not a unary square-fact witness | Existing multiplication profile only | No unary square repertoire bound | Ambiguous |
+| Sparse memorized constants | Unary exact constant key | Exact key and explicit bounded repertoire membership | No typed constant-lookup primitive, repertoire, or replay witness | No sparse-constant evidence | No sparse-table size bound | Unsupported |
+| Sparse-cache reuse | Strategy DAG / repeated fact or subexpression lookup keys | Cache identity, capacity, hit/miss state, eviction policy, and key equality must be explicit | No cache-state type or hit/miss operation trace; sharing a source expression node is not evidence of a cache hit | No cache hit/miss cost evidence | No cache capacity or probe bound | Unsupported |
 | Parity | One integer | Total for all exact integers | OperandParityGuard | No cost; guard controls admission | Constant-time | Supported |
 | Exact divisibility | Ordered dividend/divisor | Nonzero divisor and zero remainder | ExactDivisibilityGuard | No cost; guard controls admission | One remainder operation | Supported |
 | Decimal digit count | One integer | Absolute-value decimal digits; zero has one digit; declared width 1–64 | OperandDigitCountGuard and ArithmeticDigitWidth | No cost; admission only | 64 digits maximum | Supported on this branch |
 | Decimal digit position / final digit | One integer and units-first position | Typed ArithmeticDigitPosition in 0–63 and less than declared width; digit 0–9; absolute value within width; absent places zero-padded | OperandDigitAtPositionGuard | No cost; admission only | Width 64 maximum | Supported on this branch |
 | Outgoing carry count | Two ordered operands of addition | Non-negative, each within declared 1–64 digit width; Addition source pattern only | AdditionCarryCountGuard computed by exact ColumnAdditionTrace replay; one count per outgoing column carry | No procedure cost; cannot infer carry fluency | At most 64 source columns plus final carry-output column | Supported on this branch |
+| Outgoing borrow count | Ordered subtraction operands / multi-column subtraction | A sign convention is required; a simple non-negative form would require minuend >= subtrahend and both operands within a declared width | No ColumnSubtractionTrace, typed borrow state, or replayable borrow-transition witness | No borrow-specific measurement or cost evidence | No typed subtraction digit-width / transition bound | Unsupported |
+| Working-memory occupancy | A complete candidate strategy tree or procedure tree, not a single operand | Intermediate counts must be non-negative and peak liveness cannot exceed distinct intermediates | Existing WorkingMemoryFootprint and exact tree traversals count distinct intermediates and peak live values for bounded candidate trees; there is no DSL source guard or plan-wide EvaluationPlan liveness witness | Existing working_memory_cost contract; no new empirically calibrated occupancy coefficient | Traversal is bounded by the generated strategy tree; plan-wide liveness remains outside this type | Ambiguous |
 | Nonzero digit count | One integer | Sign and zero conventions need definition | No typed feature | No cost evidence | No bound | Unsupported |
 | Trailing-zero count | One integer | Zero needs an explicit convention | No typed feature | No cost evidence | No bound | Ambiguous |
 | Powers of two | One integer | Sign, zero, and positive-domain semantics | No typed feature/witness | No cost evidence | No bound | Unsupported |
@@ -39,19 +43,32 @@ semantic or cognitive distinction remains unspecified.
 | Square identities | Structured square or neighbouring value | Identity and sign/range conditions vary by identity | Some polynomial templates are possible but there is no square-method source shape or strategy witness | No separate recognition/step evidence | Template bound only | Ambiguous |
 | Factor migration | Multi-factor source expression | Exact divisibility, sign and zero rules | ExactQuotient covers one operation only; no factor-identity witness/tree | No cost evidence | No factor-tree bound | Unsupported |
 | Signed-digit methods | Multi-digit signed representation and state | Radix, digit range, sign and normalization required | No signed-digit representation, transition algebra, or canonical replay | No calibrated evidence | No width/state bound | Unsupported |
-| Carry-save methods | Multi-operand digit columns with state | Explicit column state, carry-save outputs, normalization and final replay | No carry-save transducer or transition witness | No measured execution cost; transition count is insufficient | No column/state bound | Unsupported |
+| Carry elimination (including carry-save methods) | Multi-operand digit columns and carry state | Radix, source arity, column state, normalization policy, and final output semantics must be explicit | No carry-elimination primitive, carry-save transducer, or replayable state-transition witness | No measured carry-elimination execution cost; transition count is insufficient | No column, operand-count, or state bound | Unsupported |
 
 ## Consequences for Stage 2
 
 The new digit predicates are candidate-admission guards, not digit-arithmetic
-procedures. Carry count uses the existing exact column-addition trace as
-verifiable feature evidence. It does not assert that a person uses column
-addition or price carry handling separately.
+procedures. Digit count and digit position cover the corresponding bounded
+length/final-digit features. Carry count uses the existing exact
+column-addition trace as verifiable feature evidence. It does not assert that a
+person uses column addition or price carry handling separately. It says nothing
+about subtraction borrows; that needs a distinct typed subtraction trace.
+
+The existing WorkingMemoryFootprint is a tree-local metric: it is derived from
+a bounded candidate's exact procedure/evaluation tree and records distinct
+intermediates and peak live intermediates. It does not implement a user-authored
+working-memory predicate, model plan-wide EvaluationPlan liveness, or establish
+an empirical cost coefficient. Likewise, sparse expression-node sharing is not
+a cache hit: sparse-cache reuse needs explicit cache state and hit/miss evidence.
 
 Before adding a strategy family, define its typed source pattern, total guard,
 operation/state algebra, replay witness, cost ownership, and generation bound.
-Next, add typed digit-step/transducer state for any carry/borrow execution,
-then positional shift and width-safe concatenation primitives. Add a bounded
+Next, add typed digit-step/transducer state for borrow execution and any
+carry/borrow strategy that changes intermediate digit state, then positional
+shift and width-safe concatenation primitives. Add explicit cache state before
+admitting sparse-cache reuse. A working-memory DSL feature should be defined
+against source-identified evaluation trees, without conflating the existing
+candidate-local WorkingMemoryFootprint with plan-wide liveness. Add a bounded
 parser/elaborator only after those semantic constructors are verified. Extend
 source-identified sum trees (disjoint pairs, compensation and place-value
 groups), then source-identified product trees, then AxisId-preserving
