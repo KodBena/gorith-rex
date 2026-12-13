@@ -258,7 +258,14 @@ measured compensation coefficient.
 The sum generator now recognizes bounded same-place-value source pairs (each
 operand is exactly one nonzero digit at the same non-units place), and enumerates
 bounded combinations of disjoint recognized source pairs, with typed witnesses
-preserving every source identity and the actual evaluation order. The additional `max_multi_pair_probes` limit
+preserving every source identity and the actual evaluation order.
+
+The first source-identified product-tree algebra now provides an expression-
+order left fold and bounded single-pair regroupings over original factors.
+Factor leaves retain source paths, internal multiplication nodes retain exact
+intermediate operands/results, and generation exposes its deterministic pair-
+probe count and truncation reason. Terminal integration to price each internal
+node from its actual intermediate operands remains outstanding. The additional `max_multi_pair_probes` limit
 is explicit in `SumStrategyLimits` and terminal model identity; generation
 reports the probe count and a dedicated truncation reason. This explores
 combinations of recognized pairs, not arbitrary source-term permutations.

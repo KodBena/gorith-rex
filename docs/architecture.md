@@ -376,6 +376,17 @@ checked against the procedure it accompanies. Repeated addition is bounded by
 its repetition count, and candidate exhaustion is returned as a typed
 incomplete result.
 
+The first source-identified product-tree algebra adds an expression-order
+left-fold candidate and bounded one-pair regroupings over original factors.
+Each leaf retains a source-path identity; each multiplication node derives
+its exact left operand, right operand, result, and covered factor identities.
+The generator probes source pairs in lexicographic index order, under explicit
+pair-probe, candidate, and factor-count limits. It does not enumerate
+arbitrary factor permutations or all binary-tree shapes. Generation
+completeness and truncation remain explicit. Terminal pricing of every
+internal product-tree node from its actual intermediate operands is the next
+integration slice.
+
 An n-term sum retains one stable identity per original addend. Evaluation trees
 retain those identities at their leaves, and the regrouping witness carries the
 original order, actual evaluation order, and selected pair. The candidate family compares expression-order left fold with one recognized

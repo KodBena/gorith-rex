@@ -78,8 +78,15 @@ recognition for two operands that are each exactly one nonzero digit at the same
 non-units decimal place, plus bounded combinations of multiple disjoint
 recognized pairs. Both preserve source identities and exact intermediate
 operands. This does not decompose arbitrary multi-digit addends into digit
-columns. Compensation grouping, product trees, and AxisId-preserving
-dot-product accumulation remain outstanding.
+columns. A bounded two-digit make-next-ten compensation rule is also supported
+through the declarative strategy DSL; general compensation trees remain
+outstanding.
+
+The first source-identified product-tree algebra now provides an expression-
+order left fold and bounded single-pair regroupings over original factors,
+retaining source identities and exact intermediate operands/results. Terminal
+pricing of every internal node remains outstanding. AxisId-preserving
+dot-product accumulation alternatives also remain outstanding.
 
 The bounded version-1 TOML elaborator now serializes only the supported
 closed algebra. It is not a semantic escape hatch: shifts, concatenation,
