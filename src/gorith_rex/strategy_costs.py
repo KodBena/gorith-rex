@@ -165,6 +165,14 @@ class DotProductNodeProcedureSelectionEvidence:
     def source_axes(self) -> tuple[AxisId, ...]:
         return self.left_axes + self.right_axes
 
+    @staticmethod
+    def addend_identity(axes: tuple[AxisId, ...]) -> SumAddendIdentity:
+        if not isinstance(axes, tuple) or not axes or any(
+            not isinstance(axis, AxisId) for axis in axes
+        ):
+            raise ValueError("dot-product sum addend identity requires non-empty AxisIds")
+        return SumAddendIdentity("dot-axes:" + ",".join(str(axis.value) for axis in axes))
+
 
 @dataclass(frozen=True, slots=True)
 class DotProductTreeSelectionEvidence:
@@ -859,7 +867,7 @@ class CostedDotProductTree:
 
 
 def _dot_product_addend_identity(axes: tuple[AxisId, ...]) -> SumAddendIdentity:
-    return SumAddendIdentity("dot-axes:" + ",".join(str(axis.value) for axis in axes))
+    return DotProductNodeProcedureSelectionEvidence.addend_identity(axes)
 
 
 def _dot_product_node_candidate_evidence(
@@ -873,11 +881,10 @@ def _dot_product_node_candidate_evidence(
         strategy = candidate.candidate.strategy
         if not isinstance(strategy, SumStrategyPlan) or len(strategy.source_addends) != 2:
             raise TypeError("dot-product node requires a binary SumStrategyPlan")
-        left_addend, right_addend = strategy.source_addends
         return (
-            (left_addend.value, right_addend.value),
+            (strategy.source_addends[0].value, strategy.source_addends[1].value),
             strategy.result,
-            (left_addend.identity, right_addend.identity),
+            (strategy.source_addends[0].identity, strategy.source_addends[1].identity),
         )
     witness = candidate.candidate.candidate.witness
     if len(witness.bindings) != 2:
